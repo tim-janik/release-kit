@@ -7,12 +7,13 @@ set -Eeuo pipefail && SCRIPTNAME=${0##*/} && die() { [ -z "$*" ] || echo "$SCRIP
 # DOCKER_PLATFORM) and create a GitHub release: lightweight tags give public
 # prereleases, annotated tags drafts, echoed unless --upload. Projects
 # provide `make distcheck DIST_VERSION=$TAG[-g<hash>]` filling ./artifacts/ incl. SHA256SUMS.
-# Release-critical files:
+# Kit script: runs inside the caller checkout; the caller's ci.yml Release job
+# calls the kit's .github/workflows/release.yml, which runs this script.
+# Release-critical files in the caller:
 #   .version .gitattributes export-subst bakes version & date into source archives
 #   Makefile                version & date, dist, distcheck
 #   NEWS.md                 notes when the top entry matches the release tag
-#   gh-release.sh           builds assets, creates the GitHub release
-#   ci.yml                  Release job runs this script
+#   ci.yml                  Release job calls release-kit/.github/workflows/release.yml
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not inside a git repository'
 cd "$ROOT"
