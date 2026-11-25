@@ -7,15 +7,26 @@ die() { echo "${ME##*/}: ${*:-aborted}" >&2; exit 127; }
 
 RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' CYAN=$'\e[36m' RESET=$'\e[0m'
 [[ -z ${NO_COLOR-} && -t 1 ]] || RED='' GREEN='' YELLOW='' CYAN='' RESET=''
-# check prints no newline, the next ok/warn/error call replaces that line
-check() { printf '  %s%-8s%s %s' "$CYAN" '[CHECK]' "$RESET" "$*"; }
-ok() { printf '\r\e[K  %s%-8s%s %s\n' "$GREEN" '[OK]' "$RESET" "$*"; }
-warn() { printf '\r\e[K  %s%-8s%s %s\n' "$YELLOW" '[WARN]' "$RESET" "$*"; }
-error() { printf '\r\e[K  %s%-8s%s %s\n' "$RED" '[ERROR]' "$RESET" "$*"; }
+CHECK_END=$'\n' RESULT_START=''
+[[ ! -t 1 ]] || CHECK_END='' RESULT_START=$'\r\e[K'
+check() { printf '  %s%-8s%s %s%s' "$CYAN" '[CHECK]' "$RESET" "$*" "$CHECK_END"; }
+ok() { printf '%s  %s%-8s%s %s\n' "$RESULT_START" "$GREEN" '[OK]' "$RESET" "$*"; }
+warn() { printf '%s  %s%-8s%s %s\n' "$RESULT_START" "$YELLOW" '[WARN]' "$RESET" "$*"; }
+error() { printf '%s  %s%-8s%s %s\n' "$RESULT_START" "$RED" '[ERROR]' "$RESET" "$*"; }
+fail_check() { error "$*"; exit 127; }
 
-usage()
-{
-  cat <<EOF
+MODE=check
+FORCE=0
+COMMITISH=
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -n|--nightly)	MODE=nightly ;;
+    -r|--release)	MODE=release ;;
+    -c|--cliff)		MODE=cliff ;;
+    -f|--force)		FORCE=1 ;;
+    -x)			set -x ;;
+    -h|--help)
+      cat <<EOF
 Usage: ${ME##*/} [OPTIONS] [COMMITISH]
 
 Check that a repository can release: a make rule builds the release artifacts
@@ -35,20 +46,7 @@ Options:
   -x              Enable shell debugging
   -h, --help      Show this help text and exit
 EOF
-  exit 0
-}
-
-MODE=check
-FORCE=0
-COMMITISH=
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -n|--nightly)	MODE=nightly ;;
-    -r|--release)	MODE=release ;;
-    -c|--cliff)		MODE=cliff ;;
-    -f|--force)		FORCE=1 ;;
-    -x)			set -x ;;
-    -h|--help)		usage ;;
+      exit 0 ;;
     -*)			die "unknown option: $1 (try --help)" ;;
     *)			[[ -z $COMMITISH ]] || die "unexpected argument: $1 (one COMMITISH max)"
     			COMMITISH=$1 ;;
@@ -56,82 +54,165 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-git_root()
-{
-  ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not inside a git repository'
-  cd "$ROOT"
-  URL=$(git remote get-url origin 2>/dev/null) || die "missing remote 'origin'"
-}
+check 'Git repository'
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'not inside a git repository'
+ok "Git repository: $ROOT"
+cd "$ROOT"
 
-run_checks()
-{
-  local MAKE_DB MAKEFILES
+check "Git remote 'origin'"
+URL=$(git remote get-url origin 2>/dev/null) || fail_check "missing remote 'origin'"
+ok "Git remote 'origin' is set"
+
+URL=${URL%/}
+URL=${URL%.git}
+REPO=${URL##*/}
+OWNER=${URL%/*}
+OWNER=${OWNER##*[/:]}
+GH_REPO=$OWNER/$REPO
+BRANCH=$(git symbolic-ref --short -q HEAD || echo HEAD)
+
+if [[ -n $COMMITISH ]]; then
+  check "commit $COMMITISH"
+  git rev-parse -q --verify "${COMMITISH}^{commit}" >/dev/null || fail_check "cannot resolve commit: $COMMITISH"
+  ok "commit $COMMITISH exists"
+fi
+TARGET=${COMMITISH:-HEAD}
+
+if [[ $MODE != cliff ]]; then
+  if [[ $MODE == release ]]; then
+    check 'release commit matches HEAD'
+    [[ $(git rev-parse "$TARGET") == "$(git rev-parse HEAD)" ]] ||
+      fail_check '-r requires COMMITISH to be HEAD (release commit must match the working tree)'
+    ok 'release commit matches HEAD'
+  fi
+
+  check 'distcheck and dist targets'
   MAKE_DB=$(make -pRrq : 2>/dev/null || :)
   MAKEFILES=$(sed -n 's/^MAKEFILE_LIST := //p' <<< "$MAKE_DB")
   [[ $MAKEFILES != *' '* ]] || MAKEFILES=${MAKEFILES%% *}...
-  echo "  CHECKING  need distcheck and dist targets: ${MAKEFILES:-no makefile}"
   RULES=$(sed -n 's/^\(dist\|distcheck\):.*/\1/p' <<< "$MAKE_DB" | sort -u | paste -sd' ' || :)
   [[ " $RULES " == *' distcheck '* && " $RULES " == *' dist '* ]] ||
-    die "missing 'distcheck' or 'dist' target (found: ${RULES:-none})"
+    fail_check "missing 'distcheck' or 'dist' target (found: ${RULES:-none}, ${MAKEFILES:-no makefile})"
+  ok "distcheck and dist targets: $MAKEFILES"
 
-  echo "  CHECKING  CI release helper: .github/workflows/gh-release.sh"
-  grep -q 'gh release' .github/workflows/gh-release.sh 2>/dev/null || die "missing 'gh release' in .github/workflows/gh-release.sh"
-  echo "  CHECKING  CI release automation: .github/workflows/ci.yml"
-  grep -q 'gh-release\.sh' .github/workflows/ci.yml 2>/dev/null || die 'ci.yml does not run .github/workflows/gh-release.sh'
+  check 'CI release helper: .github/workflows/gh-release.sh'
+  grep -q 'gh release' .github/workflows/gh-release.sh 2>/dev/null ||
+    fail_check "missing 'gh release' in .github/workflows/gh-release.sh"
+  ok 'gh-release.sh calls gh release'
+
+  check 'CI release automation: .github/workflows/ci.yml'
+  grep -q 'gh-release\.sh' .github/workflows/ci.yml 2>/dev/null ||
+    fail_check 'ci.yml does not run .github/workflows/gh-release.sh'
+  ok 'ci.yml runs gh-release.sh'
 
   if [[ -f .github/workflows/release-test.sh ]]; then
-    echo "  CHECKING  release test: .github/workflows/release-test.sh"
-    OUT=$(bash .github/workflows/release-test.sh 2>&1) || {
+    check 'release test: .github/workflows/release-test.sh'
+    if OUT=$(bash .github/workflows/release-test.sh 2>&1); then
+      ok 'release-test.sh passed'
+    else
+      error '.github/workflows/release-test.sh failed'
       echo "$OUT" >&2
-      die '.github/workflows/release-test.sh failed'
-    }
-    echo "  CHECKED   release-test.sh passed"
+      exit 127
+    fi
   fi
 
-  echo "  CHECKING  clean working tree"
-  if git diff --quiet $TARGET --; then
-    echo "  CHECKED   working tree is clean"
+  check 'clean working tree'
+  if git diff --quiet "$TARGET" --; then
+    ok 'working tree is clean'
   else
-    echo "  WARNING   working tree differs from $TARGET" >&2
+    warn "working tree differs from $TARGET"
   fi
 
-  if [[ -z $(git branch -r --contains $TARGET --list 'origin/*') ]]; then
-    die "$TARGET is not on any cached origin branch (try 'git fetch origin' or 'git push origin $BRANCH')"
+  check "$TARGET on a cached origin branch"
+  [[ -n $(git branch -r --contains "$TARGET" --list 'origin/*') ]] ||
+    fail_check "$TARGET is not on any cached origin branch (try 'git fetch origin' or 'git push origin $BRANCH')"
+  ok "$TARGET is on a cached origin branch"
+
+  FAIL=0
+  if [[ $MODE == check || $MODE == nightly ]]; then
+    check 'nightly tag from the latest version tag'
+    if BASE=$(git describe --match='v[0-9]*.[0-9]*.[0-9]*' "$TARGET" 2>/dev/null) &&
+       STAMP=$(date --utc +%y%m%d%H%M); then
+      TAG=${BASE%%-*}.nightly$STAMP
+      ok "nightly tag: $TAG"
+    else
+      error 'could not derive a nightly tag from a version tag'
+      [[ $MODE == check ]] || exit 127
+      FAIL=1
+    fi
   fi
-  echo "  CHECKED   $TARGET @ origin (cached branches): yes"
-}
 
-nightly_tag()
-{
-  local BASE
-  BASE=$(git describe --match='v[0-9]*.[0-9]*.[0-9]*' "$TARGET" 2>/dev/null) || return 1
-  printf '%s.nightly%s\n' "${BASE%%-*}" "$(date --utc +%y%m%d%H%M)"
-}
-
-release_tag()
-{
-  [[ -f NEWS.md ]] || return 1
-  local V
-  V=$(sed -nr '1{ /^##/{ s/.*\bv?([0-9]+\.[0-9]+\.[0-9]+[_a-z.0-9+-]*)\b.*/\1/; tPRNT; q; :PRNT p } }' NEWS.md)
-  [[ -n $V ]] || return 1
-  printf 'v%s\n' "$V"
-}
-
-run_cliff()
-{
-  if [[ -s xnews.md && $FORCE -eq 0 ]]; then
-    echo "  CLIFF     cached xnews.md (use -f to regenerate)"
-    cat xnews.md
-    return 0
+  if [[ $MODE == check || $MODE == release ]]; then
+    check 'release version at the top of NEWS.md'
+    if [[ -f NEWS.md ]] &&
+       V=$(sed -nr '1{ /^##/{ s/.*\bv?([0-9]+\.[0-9]+\.[0-9]+[_a-z.0-9+-]*)\b.*/\1/; tPRNT; q; :PRNT p } }' NEWS.md) &&
+       [[ -n $V ]]; then
+      TAG=v$V
+      ok "release tag: $TAG"
+    else
+      error 'no release version at the top of NEWS.md'
+      [[ $MODE == check ]] || exit 127
+      FAIL=1
+    fi
   fi
-  [[ ($URL == *://* || $URL == *@*) && "$OWNER/$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
-    die "cannot derive GitHub owner/repo from origin: $URL"
-  echo "  CLIFF     $GH_REPO > xnews.md"
-  WORK=$(mktemp -d /tmp/release-cliff-XXXXXX)
-  trap 'rm -rf "$WORK"' EXIT
-  CONFIG=$WORK/cliff.toml
-  OUT=$WORK/news.md
-  cat > "$CONFIG" <<'CLIFF_EOF'
+
+  [[ $MODE != check ]] || exit "$FAIL"
+
+  echo "  PACKAGE:  $REPO"
+  echo "  TAG:      $TAG"
+
+  check "tag $TAG is unused locally"
+  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    fail_check "tag $TAG already exists locally"
+  fi
+  ok "tag $TAG is unused locally"
+
+  check "tag $TAG is unused on origin"
+  if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+    fail_check "tag $TAG already exists on origin"
+  elif [[ $? -eq 2 ]]; then
+    ok "tag $TAG is unused on origin"
+  else
+    warn "could not check origin for tag $TAG"
+  fi
+
+  git -P log --graph -1 --oneline "$TARGET"
+  [[ $FORCE -eq 1 ]] || {
+    Y=
+    read -r -e -p "Push \`${COMMITISH:-$BRANCH}\` tagged as $TAG (y/n) ? " Y || die
+    [[ $Y == [YyJj1]* ]] || die
+  }
+  set -x
+  if [[ $MODE == release ]]; then
+    git tag -m "$REPO ${TAG#v}" "$TAG" "$TARGET"
+  else
+    git tag "$TAG" "$TARGET"
+  fi
+  git push origin "$TAG"
+  exit 0
+fi
+
+[[ -z $COMMITISH ]] || die "COMMITISH does not apply to -c"
+if [[ -s xnews.md && $FORCE -eq 0 ]]; then
+  echo "  CLIFF     cached xnews.md (use -f to regenerate)"
+  cat xnews.md
+  exit 0
+fi
+check "GitHub owner and repo from 'origin'"
+[[ ($URL == *://* || $URL == *@*) && "$OWNER/$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+  fail_check "cannot derive GitHub owner/repo from origin: $URL"
+ok "GitHub repo: $GH_REPO"
+
+check 'git-cliff is installed'
+command -v git-cliff >/dev/null || fail_check 'git-cliff not installed'
+ok 'git-cliff is installed'
+
+echo "  CLIFF     $GH_REPO > xnews.md"
+WORK=$(mktemp -d /tmp/release-cliff-XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+CONFIG=$WORK/cliff.toml
+OUT=$WORK/news.md
+cat > "$CONFIG" <<'CLIFF_EOF'
 # git-cliff ~ default configuration file
 # https://git-cliff.org/docs/configuration
 [remote.github]
@@ -228,84 +309,7 @@ topo_order = true
 # sort the commits inside sections by oldest/newest order
 sort_commits = "newest"
 CLIFF_EOF
-  command -v git-cliff >/dev/null || die 'git-cliff not installed'
-  TOKEN=$(grep -m1 -oE '^ *GITHUB_TOKEN=[^ ]+' "$HOME/.config/credentials.sh" 2>/dev/null || :)
-  [[ -z $TOKEN ]] || export "${TOKEN// /}"
-  git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
-  mv "$OUT" xnews.md
-}
-
-push_tag()
-{
-  echo "  CHECKING  tag $TAG is unused locally"
-  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-    die "tag $TAG already exists locally"
-  fi
-  echo "  CHECKING  tag $TAG is unused on origin"
-  if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
-    die "tag $TAG already exists on origin"
-  fi
-  git -P log --graph -1 --oneline "$TARGET"
-  [[ $FORCE -eq 1 ]] || {
-    local Y=
-    read -r -e -p "Push \`${COMMITISH:-$BRANCH}\` tagged as $TAG (y/n) ? " Y || die
-    [[ $Y == [YyJj1]* ]] || die
-  }
-  set -x
-  if [[ $MODE == release ]]; then
-    git tag -m "$REPO ${TAG#v}" "$TAG" $TARGET
-  else
-    git tag "$TAG" $TARGET
-  fi
-  git push origin "$TAG"
-}
-
-git_root
-URL=${URL%/}
-URL=${URL%.git}
-REPO=${URL##*/}
-OWNER=${URL%/*}
-OWNER=${OWNER##*[/:]}
-GH_REPO=$OWNER/$REPO
-BRANCH=$(git symbolic-ref --short -q HEAD || echo HEAD)
-
-if [[ -n $COMMITISH ]]; then
-  git rev-parse -q --verify "${COMMITISH}^{commit}" >/dev/null || die "cannot resolve commit: $COMMITISH"
-fi
-TARGET=${COMMITISH:-HEAD}
-
-if [[ $MODE == cliff ]]; then
-  [[ -z $COMMITISH ]] || die "COMMITISH does not apply to -c"
-  run_cliff
-  exit 0
-fi
-
-if [[ $MODE == release && $(git rev-parse "$TARGET") != $(git rev-parse HEAD) ]]; then
-  die "-r requires COMMITISH to be HEAD (release commit must match the working tree)"
-fi
-
-run_checks
-FAIL=0
-case $MODE in
-  check)
-    if TAG=$(nightly_tag); then
-      echo "  NIGHTLY   will tag: $TAG"
-    else
-      echo "  NIGHTLY   FAIL: no version tag to derive from"
-      FAIL=1
-    fi
-    if TAG=$(release_tag); then
-      echo "  RELEASE   ok: $TAG"
-    else
-      echo "  RELEASE   FAIL: no release version at top of NEWS.md"
-      FAIL=1
-    fi
-    exit $FAIL ;;
-  nightly)
-    TAG=$(nightly_tag) || die 'cannot derive nightly tag (no version tag?)' ;;
-  release)
-    TAG=$(release_tag) || die 'no release version at top of NEWS.md' ;;
-esac
-echo "  PACKAGE:  $REPO"
-echo "  TAG:      $TAG"
-push_tag
+TOKEN=$(grep -m1 -oE '^ *GITHUB_TOKEN=[^ ]+' "$HOME/.config/credentials.sh" 2>/dev/null || :)
+[[ -z $TOKEN ]] || export "${TOKEN// /}"
+git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
+mv "$OUT" xnews.md
