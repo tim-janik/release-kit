@@ -5,6 +5,14 @@ set -Eeuo pipefail
 ME=$(basename "$0")
 die() { echo "${ME##*/}: ${*:-aborted}" >&2; exit 127; }
 
+RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' CYAN=$'\e[36m' RESET=$'\e[0m'
+[[ -z ${NO_COLOR-} && -t 1 ]] || RED='' GREEN='' YELLOW='' CYAN='' RESET=''
+# check prints no newline, the next ok/warn/error call replaces that line
+check() { printf '  %s%-8s%s %s' "$CYAN" '[CHECK]' "$RESET" "$*"; }
+ok() { printf '\r\e[K  %s%-8s%s %s\n' "$GREEN" '[OK]' "$RESET" "$*"; }
+warn() { printf '\r\e[K  %s%-8s%s %s\n' "$YELLOW" '[WARN]' "$RESET" "$*"; }
+error() { printf '\r\e[K  %s%-8s%s %s\n' "$RED" '[ERROR]' "$RESET" "$*"; }
+
 usage()
 {
   cat <<EOF
