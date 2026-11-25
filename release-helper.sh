@@ -124,13 +124,24 @@ if [[ $MODE == release ]]; then
 fi
 
 check 'distcheck and dist targets'
-MAKE_DB=$(make -pRrq : 2>/dev/null || :)
+MAKE_DB=$(LC_ALL=C make -pRrq : 2>/dev/null || :)
 MAKEFILES=$(sed -n 's/^MAKEFILE_LIST := //p' <<< "$MAKE_DB")
 [[ $MAKEFILES != *' '* ]] || MAKEFILES=${MAKEFILES%% *}...
 RULES=$(sed -n 's/^\(dist\|distcheck\):.*/\1/p' <<< "$MAKE_DB" | sort -u | paste -sd' ' || :)
 [[ " $RULES " == *' distcheck '* && " $RULES " == *' dist '* ]] ||
   fail_check "missing 'distcheck' or 'dist' target (found: ${RULES:-none}, ${MAKEFILES:-no makefile})"
 ok "distcheck and dist targets: $MAKEFILES"
+
+check 'dist recipe uses DIST_VERSION'
+awk '
+  /^# Files$/ { files = 1 }
+  files && /^dist:/ { dist = 1 }
+  /^$/ { dist = recipe = 0 }
+  recipe && /\$\(DIST_VERSION[):]|\$\{DIST_VERSION[^[:alnum:]_]|\$\$DIST_VERSION([^[:alnum:]_]|$)/ { found = 1 }
+  dist && /^#  recipe to execute / { recipe = 1 }
+  END { exit !found }
+' <<< "$MAKE_DB" || fail_check 'dist recipe does not use DIST_VERSION'
+ok 'dist recipe uses DIST_VERSION'
 
 check 'CI release helper: .github/workflows/gh-release.sh'
 grep -q 'gh release' .github/workflows/gh-release.sh 2>/dev/null ||
