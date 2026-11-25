@@ -40,13 +40,12 @@ jobs:
     - run: git -C caller-repo fetch --force --tags     # Fix actions/checkout#290
     - uses: actions/checkout@v7
       with:
-        # job.workflow_* identifies this reusable workflow's own source;
-        # github.action_ref would resolve to actions/checkout's ref instead.
-        repository: ${{ job.workflow_repository || 'tim-janik/release-kit' }}
-        ref: ${{ job.workflow_sha || 'trunk' }}  # match the caller's pin
+        repository: ${{ job.workflow_repository }}
+        ref: ${{ job.workflow_sha }}  # match the caller's pin
         persist-credentials: false
         path: release-kit
     - name: Release
+      shell: bash
       working-directory: caller-repo
       env:
         GH_TOKEN: ${{ github.token }}

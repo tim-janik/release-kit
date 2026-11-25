@@ -89,7 +89,7 @@ grep -qE '(^| )--draft( |$)' "$work/echo"
 grep -q 'Candidate notes.' "$work/echo"
 expect_failure grep -q 'Old notes.' "$work/echo"
 [[ ! -s $GH_TEST_LOG ]]
-"$scripts/gh-release.sh" --upload v0.1.0-rc.5
+GITHUB_REF_NAME=v0.1.0-rc.5 "$scripts/gh-release.sh" --upload
 [[ $(grep -cx create "$GH_TEST_LOG") == 1 ]]
 grep -qx -- '--verify-tag' "$GH_TEST_LOG"
 grep -qx -- '--draft' "$GH_TEST_LOG"
@@ -169,7 +169,7 @@ git tag -d v0.1.0-nightly.2 > /dev/null
 # Docker mode: each DOCKER_ENV item gets its own --env, image precedes the command.
 : > "$GH_TEST_LOG"
 export DOCKER_IMAGE='example-ci:latest' DOCKER_ENV='GOPATH=/tmp/go GOCACHE=/tmp/go-build'
-"$scripts/gh-release.sh" --docker --upload v0.1.0-nightly.1
+GITHUB_REF_NAME=v0.1.0-nightly.1 "$scripts/gh-release.sh" --upload --docker
 [[ $(grep -B1 -x 'GOPATH=/tmp/go' "$DOCKER_TEST_LOG" | head -n1) == --env ]]
 [[ $(grep -cx -- '--env' "$DOCKER_TEST_LOG") == 4 ]]
 grep -qx 'GOCACHE=/tmp/go-build' "$DOCKER_TEST_LOG"
