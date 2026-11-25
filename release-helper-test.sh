@@ -17,7 +17,6 @@ git config user.email rht@example.invalid
 printf "dist:\n\techo dist \$(DIST_VERSION)\n\ndistcheck: dist\n\techo distcheck\n" > Makefile
 printf '## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
 mkdir -p .github/workflows
-printf 'gh release create\n' > .github/workflows/gh-release.sh
 cat > .github/workflows/ci.yml <<'EOF'
 name: CI
 on: { push: { tags: [ 'v*' ] } }
@@ -25,9 +24,7 @@ jobs:
   Release:
     if: github.ref_type == 'tag'
     permissions: { contents: write }
-    runs-on: ubuntu-latest
-    steps:
-    - run: bash .github/workflows/gh-release.sh
+    uses: tim-janik/release-kit/.github/workflows/release.yml@trunk
 EOF
 git add .; git commit -qm 'Consumer wiring'
 git tag -a v0.1.0 -m v0.1.0
@@ -45,6 +42,7 @@ expect_failure()
 
 # Check mode shows the derivable nightly tag and the NEWS.md release tag.
 out=$("$helper")
+grep -qF 'ci.yml uses release-kit/.github/workflows/release.yml' <<<"$out"
 grep -qF 'nightly tag: v0.1.0.nightly' <<<"$out"
 grep -qF 'release tag: v0.2.0' <<<"$out"
 
@@ -69,7 +67,12 @@ expect_failure "$helper"
 grep -qF 'dist recipe does not use DIST_VERSION' "$work/failure"
 git restore -- Makefile
 
-sed -i 's|bash .github/workflows/gh-release\.sh|true|' .github/workflows/ci.yml
+sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
-grep -qF 'ci.yml does not run .github/workflows/gh-release.sh' "$work/failure"
+grep -qF 'ci.yml must call release-kit/.github/workflows/release.yml' "$work/failure"
+
+sed -i '/# uses:/c\    runs-on: ubuntu-latest\n    steps:\n    - run: .github/workflows/gh-release.sh --upload' .github/workflows/ci.yml
+printf 'gh release create\n' > .github/workflows/gh-release.sh
+out=$("$helper")
+grep -qF 'ci.yml runs gh-release.sh' <<<"$out"
 echo 'Release helper tests passed.'
