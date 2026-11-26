@@ -40,6 +40,7 @@ jobs:
     - run: git -C caller-repo fetch --force --tags     # Fix actions/checkout#290
     - uses: actions/checkout@v7
       with:
+        # job.workflow_* identifies this reusable workflow's own source.
         repository: ${{ job.workflow_repository }}
         ref: ${{ job.workflow_sha }}  # match the caller's pin
         persist-credentials: false
