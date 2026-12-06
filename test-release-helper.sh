@@ -97,6 +97,16 @@ touch .github/workflows/gh-release.sh
 expect_failure "$helper"
 grep -qF "make ci.yml's Release job call release-kit" "$work/failure"
 rm .github/workflows/gh-release.sh
+# A Release job that runs the removed copy gets no second release.yml.
+git rm -q .github/workflows/release.yml
+printf '    - run: .github/workflows/gh-release.sh --upload\n' >> .github/workflows/ci.yml
+expect_failure "$helper" --install
+grep -qF "make ci.yml's Release job call release-kit" "$work/failure"
+[[ ! -e .github/workflows/release.yml ]]
+git reset -q --hard
+printf '# Release used to run gh-release.sh\n' >> .github/workflows/release.yml
+"$helper" > /dev/null
+git reset -q --hard
 
 git remote set-url origin "$work/origin.git"
 expect_failure "$helper"
