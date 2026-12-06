@@ -1,8 +1,7 @@
 # release-kit
 
-Shared release tooling for the tim-janik repositories. Everything is
-maintained here once; consumers reference this repository at a pinned ref
-and carry no copies, so a kit update needs no per-repository commits.
+Shared release tooling for the tim-janik repositories. Consumers call
+workflows in this repository by branch, tag, or commit.
 
 ## Files
 
@@ -11,7 +10,13 @@ and carry no copies, so a kit update needs no per-repository commits.
 | `ircbot.py` | announces CI results on IRC |
 | `test_ircbot.py` | unit tests for `ircbot.py` |
 | `.github/workflows/ping-irc.yml` | reusable Ping-IRC job; callers pass `join(needs.*.result)`, no secrets required |
-| `.github/workflows/ci.yml` | kit CI: runs the test suite and actionlint on every push to trunk |
+| `gh-release.sh` | builds release assets and creates the GitHub release |
+| `test-release.sh` | offline tests for `gh-release.sh` |
+| `.github/workflows/release.yml` | reusable Release job; takes docker-image, docker-env or setup |
+| `release-helper.sh` | maintainer tool; checks a repo and pushes nightly/release tags |
+| `github-username-expander` | turns `@user` into `Full Name (@user)` in `-c` notes |
+| `test-release-helper.sh` | offline tests for `release-helper.sh` |
+| `.github/workflows/ci.yml` | kit CI: tests, shellcheck and actionlint on every push to trunk |
 
 ## Consumer wiring
 
@@ -37,9 +42,40 @@ out the caller repository just to run `git describe`:
       title: 'Distcheck'
 ```
 
+## GitHub releases
+
+Replace the caller's Release job with a call to `release.yml`. Keep the
+tag filter, `needs`, and write permission. The workflow runs the kit's
+root `gh-release.sh` in the caller checkout. Remove the caller's copies of
+`gh-release.sh` and `release-test.sh` under `.github/workflows/` and any
+calls to those copies, including calls from Makefiles.
+
+```yaml
+  Release:
+    if: github.ref_type == 'tag'
+    needs: [ Build-And-Test ]
+    permissions: { contents: write }
+    uses: tim-janik/release-kit/.github/workflows/release.yml@trunk
+```
+
+Pass the existing Docker image as `docker-image`, its variables as
+`docker-env`, or package install commands as `setup`.
+
+The caller needs the kit's `version.sh` and its `.gitattributes` line;
+`release-helper.sh --help` lists the other repository requirements. An
+annotated tag creates a draft with the top `NEWS.md` entry, a lightweight
+tag a public prerelease.
+
+## Release helper
+
+Run `release-helper.sh` inside a consumer checkout to check it and push
+nightly or release tags; CI creates the GitHub release. Run it with
+`--help` for the options, including `--install` and `-c` git-cliff notes.
+The kit's CI runs `test-release.sh` and `test-release-helper.sh`;
+consumers never run them.
+
 ## Development
 
-Change the kit first, run `python3 test_ircbot.py`, push. The kit's CI runs
-the same test on every push to trunk, which is what allows consumers to pin
-`trunk`. Prefer a tag when a consumer needs to stay behind a breaking kit
-change.
+Run `python3 test_ircbot.py`, `bash test-release.sh`, and
+`bash test-release-helper.sh`. The kit's CI runs these tests on every push
+to `trunk`. Consumers can pin a tag or commit to keep a fixed version.
