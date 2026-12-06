@@ -10,10 +10,12 @@ workflows in this repository by branch, tag, or commit.
 | `ircbot.py` | announces CI results on IRC |
 | `test_ircbot.py` | unit tests for `ircbot.py` |
 | `.github/workflows/ping-irc.yml` | reusable Ping-IRC job; callers pass `join(needs.*.result)`, no secrets required |
-| `gh-release.sh` | builds and uploads GitHub releases |
-| `.github/workflows/release.yml` | reusable Release job |
-| `release-helper.sh` | checks a consumer repo and pushes release tags |
-| `.github/workflows/ci.yml` | kit CI: runs the test suite and actionlint on every push to trunk |
+| `gh-release.sh` | builds release assets via `make distcheck` and creates the GitHub release |
+| `release-test.sh` | offline tests for `gh-release.sh` |
+| `.github/workflows/release.yml` | reusable Release job; callers pass docker-image, docker-env or setup inputs |
+| `release-helper.sh` | maintainer tool: checks a consumer repo, pushes nightly/release tags |
+| `release-helper-test.sh` | offline tests for `release-helper.sh` |
+| `.github/workflows/ci.yml` | kit CI: runs the test suites, shellcheck and actionlint on every push to trunk |
 
 ## Consumer wiring
 
@@ -65,6 +67,23 @@ The caller needs `.version` and a `.version export-subst` entry in
 release files and `SHA256SUMS` to `artifacts/`. An annotated tag creates a
 draft and needs a matching top entry in `NEWS.md`. A lightweight tag
 creates a public prerelease.
+
+## Release helper
+
+Maintainers check a consumer repository and push release tags with the
+helper, run from inside the consumer checkout:
+
+    /path/to/release-kit/release-helper.sh           # checks, shows nightly and release tag
+    /path/to/release-kit/release-helper.sh -n -f     # push lightweight nightly tag
+    /path/to/release-kit/release-helper.sh -r -f     # push annotated vX.Y.Z tag from NEWS.md
+
+It verifies the `dist`/`distcheck` make rules, the ci.yml release workflow
+wiring, a clean tree and origin coverage, then pushes the tag; CI creates the
+GitHub release. The kit's CI runs `release-test.sh` and
+`release-helper-test.sh`, consumers never run them.
+
+`-c` writes git-cliff notes for unreleased commits to `xnews.md`. It reads
+`GITHUB_TOKEN`, or else `gh auth token`, to avoid GitHub API rate limits.
 
 ## Development
 
