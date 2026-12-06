@@ -47,6 +47,7 @@ jobs:
         persist-credentials: false
         path: release-kit
     - name: Release
+      shell: bash
       working-directory: caller-repo
       env:
         GH_TOKEN: ${{ github.token }}
