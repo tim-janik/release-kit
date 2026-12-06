@@ -12,7 +12,7 @@ mkdir -p "$work/repo" "$work/bin"
 cd "$work/repo"
 git init -q --initial-branch=trunk
 git config user.name 'Release Test'
-git config user.email release-test@example.invalid
+git config user.email test-release@example.invalid
 git remote add origin git@example.invalid:owner/example.git
 printf '%s\n' '.version export-subst' > .gitattributes
 printf '%s\n' '$Format:%(describe:match=v[0-9]*.[0-9]*) %ci$' > .version

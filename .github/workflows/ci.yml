@@ -16,8 +16,8 @@ jobs:
     steps:
     - { uses: actions/checkout@v7 }
     - run: python3 test_ircbot.py
-    - run: bash release-test.sh
-    - run: bash release-helper-test.sh
+    - run: bash test-release.sh
+    - run: bash test-release-helper.sh
     - run: shellcheck --severity=error -- *.sh
     - name: Actionlint
       run: |

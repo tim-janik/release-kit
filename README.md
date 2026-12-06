@@ -11,10 +11,10 @@ workflows in this repository by branch, tag, or commit.
 | `test_ircbot.py` | unit tests for `ircbot.py` |
 | `.github/workflows/ping-irc.yml` | reusable Ping-IRC job; callers pass `join(needs.*.result)`, no secrets required |
 | `gh-release.sh` | builds release assets via `make distcheck` and creates the GitHub release |
-| `release-test.sh` | offline tests for `gh-release.sh` |
+| `test-release.sh` | offline tests for `gh-release.sh` |
 | `.github/workflows/release.yml` | reusable Release job; callers pass docker-image, docker-env or setup inputs |
 | `release-helper.sh` | maintainer tool: checks a consumer repo, pushes nightly/release tags |
-| `release-helper-test.sh` | offline tests for `release-helper.sh` |
+| `test-release-helper.sh` | offline tests for `release-helper.sh` |
 | `.github/workflows/ci.yml` | kit CI: runs the test suites, shellcheck and actionlint on every push to trunk |
 
 ## Consumer wiring
@@ -79,8 +79,8 @@ helper, run from inside the consumer checkout:
 
 It verifies the `dist`/`distcheck` make rules, the ci.yml release workflow
 wiring, a clean tree and origin coverage, then pushes the tag; CI creates the
-GitHub release. The kit's CI runs `release-test.sh` and
-`release-helper-test.sh`, consumers never run them.
+GitHub release. The kit's CI runs `test-release.sh` and
+`test-release-helper.sh`, consumers never run them.
 
 `-c` writes git-cliff notes for unreleased commits to `xnews.md`. It reads
 `GITHUB_TOKEN`, or else `gh auth token`, to avoid GitHub API rate limits.
@@ -89,6 +89,6 @@ Without git-cliff installed, it downloads git-cliff once into
 
 ## Development
 
-Run `python3 test_ircbot.py`, `bash release-test.sh`, and
-`bash release-helper-test.sh`. The kit's CI runs these tests on every push
+Run `python3 test_ircbot.py`, `bash test-release.sh`, and
+`bash test-release-helper.sh`. The kit's CI runs these tests on every push
 to `trunk`. Consumers can pin a tag or commit to keep a fixed version.
