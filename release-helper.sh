@@ -94,9 +94,29 @@ if [[ $MODE == cliff ]]; then
     fail_check "cannot derive GitHub owner/repo from origin: $URL"
   ok "GitHub repo: $GH_REPO"
 
-  check 'git-cliff is installed'
-  command -v git-cliff >/dev/null || fail_check 'git-cliff not installed'
-  ok 'git-cliff is installed'
+  check 'git-cliff'
+  # Prefer a cached git-cliff release, look for a newer one every 24 hours.
+  DIR=${XDG_CACHE_HOME:-$HOME/.cache}/release-kit
+  CLIFF=$DIR/git-cliff A=$(uname -sm)
+  if [[ $A == 'Linux x86_64' || $A == 'Linux aarch64' ]] && [[ ! -x $CLIFF || -n $(find "$CLIFF" -mmin +1440) ]]; then
+    V=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/orhun/git-cliff/releases/latest) || :
+    V=${V##*/v}
+    if [[ -n $V && $("$CLIFF" --version 2>/dev/null) != "git-cliff $V" ]]; then
+      TGZ=git-cliff-$V-${A#* }-unknown-linux-musl.tar.gz
+      REL=https://github.com/orhun/git-cliff/releases/download/v$V/$TGZ
+      echo "  FETCH     $TGZ"
+      mkdir -p "$DIR"
+      { curl -fsSL -o "$DIR/$TGZ" "$REL" && SUM=$(curl -fsSL "$REL.sha512") &&
+          (cd "$DIR" && sha512sum -c --status <<< "$SUM") &&
+          tar -xzmf "$DIR/$TGZ" -C "$DIR" --strip-components=1 "git-cliff-$V/git-cliff"; } ||
+        warn "cannot download $TGZ"
+      rm -f "$DIR/$TGZ"
+    elif [[ -n $V ]]; then
+      touch "$CLIFF"
+    fi
+  fi
+  [[ -x $CLIFF ]] || CLIFF=$(command -v git-cliff) || fail_check 'git-cliff not installed and no download'
+  ok "git-cliff: $CLIFF"
 
   check 'git-cliff config'
   [[ -f $CONFIG && -r $CONFIG ]] || fail_check "cannot read $CONFIG"
@@ -106,10 +126,12 @@ if [[ $MODE == cliff ]]; then
   WORK=$(mktemp -d /tmp/release-cliff-XXXXXX)
   trap 'rm -rf "$WORK"' EXIT
   OUT=$WORK/news.md
-  TOKEN=$(grep -m1 -oE '^ *GITHUB_TOKEN=[^ ]+' "$HOME/.config/credentials.sh" 2>/dev/null || :)
-  [[ -z $TOKEN ]] || export "${TOKEN// /}"
+  # git-cliff queries the GitHub API; a token avoids rate limits, none is fine too.
+  if [[ -z ${GITHUB_TOKEN-} ]] && T=$(gh auth token 2>/dev/null) && [[ -n $T ]]; then
+    export GITHUB_TOKEN=$T
+  fi
   # cliff.toml runs the kit's github-username-expander
-  PATH=${SCRIPT%/*}:$PATH git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
+  PATH=${SCRIPT%/*}:$PATH "$CLIFF" -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
   exit 0
 fi
