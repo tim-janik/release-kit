@@ -17,6 +17,7 @@ fail_check() { error "$*"; exit 127; }
 
 MODE=check
 FORCE=0
+INSTALL=0
 COMMITISH=
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -24,14 +25,17 @@ while [[ $# -gt 0 ]]; do
     -r|--release)	MODE=release ;;
     -c|--cliff)		MODE=cliff ;;
     -f|--force)		FORCE=1 ;;
+    -i|--install)	INSTALL=1 ;;
     -x)			set -x ;;
     -h|--help)
       cat <<EOF
 Usage: ${ME##*/} [OPTIONS] [COMMITISH]
 
-Check that a repository can release: a make rule builds the release artifacts
-and CI runs the release workflow. Then push a nightly or release tag to
-create the GitHub release.
+Check that a GitHub repository uses release-kit: an annotated version tag,
+/version.sh with export-subst, make install, make distcheck with DIST_VERSION
+filling artifacts/ and SHA256SUMS, and a workflow calling the kit's
+.github/workflows/release.yml. Then push a nightly or release tag to create
+the GitHub release.
 
 Without options, run all checks and show the nightly and release tag.
 COMMITISH (default: HEAD) selects the commit to check and tag. -r requires
@@ -43,6 +47,8 @@ Options:
   -c, --cliff     Generate NEWS for unreleased commits via git-cliff into xnews.md
                   (cached xnews.md is shown again, -f regenerates it)
   -f, --force     Skip the confirmation prompt, regenerate cached xnews.md
+  -i, --install   Copy version.sh, its .gitattributes entry and, unless CI
+                  calls the kit already, a release.yml workflow, then check
   -x              Enable shell debugging
   -h, --help      Show this help text and exit
 EOF
@@ -53,24 +59,25 @@ EOF
   esac
   shift
 done
+[[ $INSTALL -eq 0 || $MODE == check ]] || die '--install only runs checks, commit its files before -n or -r'
 
-if [[ $MODE == cliff ]]; then
-  SCRIPT=$(readlink -f -- "$0")
-  CONFIG=${SCRIPT%/*}/cliff.toml
-fi
+SCRIPT=$(readlink -f -- "$0")
+KIT=${SCRIPT%/*}
+CONFIG=$KIT/cliff.toml
+USES_RELEASE_YML="^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+"
 
 check 'Git repository'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'not inside a git repository'
 ok "Git repository: $ROOT"
 cd "$ROOT"
 
-check "Git remote 'origin'"
-URL=$(git remote get-url origin 2>/dev/null) || fail_check "missing remote 'origin'"
-ok "Git remote 'origin' is set"
-
+check "Git remote 'origin' on GitHub"
+URL=$(git config --get remote.origin.url) || fail_check "missing remote 'origin'"
 URL=${URL%/}
 URL=${URL%.git}
 REPO=${URL##*/}
+[[ $URL =~ github\.com[:/][^/]+/[^/]+$ ]] || fail_check "origin is not a GitHub URL: $URL"
+ok "Git remote 'origin' is on GitHub"
 
 if [[ -n $COMMITISH ]]; then
   check "commit $COMMITISH"
@@ -146,31 +153,69 @@ if [[ $MODE == release ]]; then
   ok 'release commit matches HEAD'
 fi
 
-check 'distcheck and dist targets'
-MAKE_DB=$(LC_ALL=C make -pRrq : 2>/dev/null || :)
+if [[ $INSTALL -eq 1 ]]; then
+  echo "  INSTALL   version.sh and its .gitattributes entry"
+  cp "$KIT/version.sh" version.sh
+  if ! grep -qxF "$(cat "$KIT/.gitattributes")" .gitattributes 2>/dev/null; then
+    [[ ! -f .gitattributes ]] || sed -i '/^\/\?version\\\?\.sh[[:space:]]/d' .gitattributes
+    cat "$KIT/.gitattributes" >> .gitattributes
+  fi
+  if [[ ! -e .github/workflows/gh-release.sh ]] &&
+     ! grep -Eqs "$USES_RELEASE_YML" .github/workflows/ci.yml .github/workflows/release.yml; then
+    echo "  INSTALL   .github/workflows/release.yml"
+    mkdir -p .github/workflows
+    cat > .github/workflows/release.yml <<'EOF'
+name: Release
+on: { push: { tags: [ 'v[0-9]*.[0-9]*' ] } }
+permissions: { contents: read }
+jobs:
+  Release:
+    permissions: { contents: write }  # allow github.token to create a release
+    uses: tim-janik/release-kit/.github/workflows/release.yml@trunk
+    # with: { docker-image: 'IMAGE', docker-env: 'VAR=VAL ...', setup: 'make deps' }
+EOF
+  fi
+fi
+
+check 'annotated version tag'
+VTAG=$(git describe --abbrev=0 --match='v[0-9]*.[0-9]*.[0-9]*' "$TARGET" 2>/dev/null) ||
+  fail_check "no annotated tag like v0.0.0 before $TARGET (try: git tag -a v0.0.0 -m v0.0.0)"
+ok "annotated version tag: $VTAG"
+
+check '/version.sh with export-subst'
+[[ -f version.sh ]] || fail_check 'missing /version.sh (try --install)'
+[[ $(git check-attr export-subst -- version.sh) == *': set' ]] ||
+  fail_check "missing '/version.sh export-subst' in .gitattributes (try --install)"
+ok '/version.sh with export-subst'
+
+check 'install and distcheck targets'
+MAKE_DB=$(LC_ALL=C make -prq) || :
 MAKEFILES=$(sed -n 's/^MAKEFILE_LIST := //p' <<< "$MAKE_DB")
 [[ $MAKEFILES != *' '* ]] || MAKEFILES=${MAKEFILES%% *}...
-RULES=$(sed -n 's/^\(dist\|distcheck\):.*/\1/p' <<< "$MAKE_DB" | sort -u | paste -sd' ' || :)
-[[ " $RULES " == *' distcheck '* && " $RULES " == *' dist '* ]] ||
-  fail_check "missing 'distcheck' or 'dist' target (found: ${RULES:-none}, ${MAKEFILES:-no makefile})"
-ok "distcheck and dist targets: $MAKEFILES"
+# Print the make DB entry of target $1: prerequisites and recipe.
+make_rule() { awk -v T="$1:" '/^# Files$/ { f = 1 } f && index($0, T) == 1 { r = 1 } r && /^$/ { exit } r' <<< "$MAKE_DB"; }
+DISTCHECK=$(make_rule distcheck)
+[[ -n $(make_rule install) && -n $DISTCHECK ]] ||
+  fail_check "missing 'install' or 'distcheck' target (${MAKEFILES:-no makefile})"
+ok "install and distcheck targets: $MAKEFILES"
 
-check 'dist recipe uses DIST_VERSION'
-awk '
-  /^# Files$/ { files = 1 }
-  files && /^dist:/ { dist = 1 }
-  /^$/ { dist = recipe = 0 }
-  recipe && /\$\(DIST_VERSION[):]|\$\{DIST_VERSION[^[:alnum:]_]|\$\$DIST_VERSION([^[:alnum:]_]|$)/ { found = 1 }
-  dist && /^#  recipe to execute / { recipe = 1 }
-  END { exit !found }
-' <<< "$MAKE_DB" || fail_check 'dist recipe does not use DIST_VERSION'
-ok 'dist recipe uses DIST_VERSION'
+check 'distcheck uses DIST_VERSION'
+DISTRULES=$DISTCHECK
+[[ ! ${DISTCHECK%%$'\n'*} =~ :.*[[:space:]]dist([[:space:]]|$) ]] || DISTRULES+=$'\n'$(make_rule dist)
+grep -q 'DIST_VERSION' <<< "$DISTRULES" || fail_check 'distcheck recipe (or dist if a prerequisite) does not use DIST_VERSION'
+ok 'distcheck uses DIST_VERSION'
 
-check 'CI release automation: .github/workflows/ci.yml'
-grep -Eq "^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+" \
-     .github/workflows/ci.yml 2>/dev/null ||
-  fail_check 'ci.yml must call release-kit/.github/workflows/release.yml'
-ok 'ci.yml uses release-kit/.github/workflows/release.yml'
+check 'distcheck writes artifacts/ and SHA256SUMS'
+grep -q 'artifacts/' <<< "$DISTCHECK" && grep -q 'SHA256SUMS' <<< "$DISTCHECK" ||
+  fail_check "distcheck recipe lacks 'artifacts/' or 'SHA256SUMS'"
+ok 'distcheck writes artifacts/ and SHA256SUMS'
+
+check 'CI release workflow'
+[[ ! -e .github/workflows/gh-release.sh ]] ||
+  fail_check "make ci.yml's Release job call release-kit/.github/workflows/release.yml, then remove .github/workflows/gh-release.sh"
+grep -Eqs "$USES_RELEASE_YML" .github/workflows/ci.yml .github/workflows/release.yml ||
+  fail_check 'ci.yml or release.yml must call release-kit/.github/workflows/release.yml (try --install)'
+ok 'CI calls release-kit/.github/workflows/release.yml'
 
 check 'clean working tree'
 if git diff --quiet "$TARGET" --; then
