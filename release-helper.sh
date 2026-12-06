@@ -95,25 +95,27 @@ if [[ $MODE == cliff ]]; then
   ok "GitHub repo: $GH_REPO"
 
   check 'git-cliff'
-  if ! CLIFF=$(command -v git-cliff); then
-    V=2.14.2 A=$(uname -sm)
-    case $A in
-      'Linux x86_64')  SUM=fa21e2fc70046fcfd0e43e5e4613873ab799aff3d9dc8559c00d31b270e417d0 ;;
-      'Linux aarch64') SUM=4be21b21ec9699af4d330b224aeba8a41d41d8f5b351ca2da8a9ea2bdc36380f ;;
-      *) fail_check "git-cliff not installed and no download for $A" ;;
-    esac
-    CLIFF=${XDG_CACHE_HOME:-$HOME/.cache}/release-kit/git-cliff-$V/git-cliff
-    if [[ ! -x $CLIFF ]]; then
+  # Prefer a cached git-cliff release, look for a newer one every 7 days.
+  DIR=${XDG_CACHE_HOME:-$HOME/.cache}/release-kit
+  CLIFF=$DIR/git-cliff A=$(uname -sm)
+  if [[ $A == 'Linux x86_64' || $A == 'Linux aarch64' ]] && [[ ! -x $CLIFF || -n $(find "$CLIFF" -mtime +6) ]]; then
+    V=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/orhun/git-cliff/releases/latest) || :
+    V=${V##*/v}
+    if [[ -n $V && $("$CLIFF" --version 2>/dev/null) != "git-cliff $V" ]]; then
       TGZ=git-cliff-$V-${A#* }-unknown-linux-musl.tar.gz
+      REL=https://github.com/orhun/git-cliff/releases/download/v$V/$TGZ
       echo "  FETCH     $TGZ"
-      mkdir -p "${CLIFF%/*}"
-      { curl -fsSL -o "$CLIFF.tgz" "https://github.com/orhun/git-cliff/releases/download/v$V/$TGZ" &&
-          sha256sum -c --status <<< "$SUM  $CLIFF.tgz" &&
-          tar -xzf "$CLIFF.tgz" -C "${CLIFF%/*}" --strip-components=1 "git-cliff-$V/git-cliff"; } ||
-        fail_check "cannot download $TGZ"
-      rm -f "$CLIFF.tgz"
+      mkdir -p "$DIR"
+      { curl -fsSL -o "$DIR/$TGZ" "$REL" && SUM=$(curl -fsSL "$REL.sha512") &&
+          (cd "$DIR" && sha512sum -c --status <<< "$SUM") &&
+          tar -xzmf "$DIR/$TGZ" -C "$DIR" --strip-components=1 "git-cliff-$V/git-cliff"; } ||
+        warn "cannot download $TGZ"
+      rm -f "$DIR/$TGZ"
+    elif [[ -n $V ]]; then
+      touch "$CLIFF"
     fi
   fi
+  [[ -x $CLIFF ]] || CLIFF=$(command -v git-cliff) || fail_check 'git-cliff not installed and no download'
   ok "git-cliff: $CLIFF"
 
   check 'git-cliff config'
