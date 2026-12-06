@@ -66,6 +66,20 @@ The caller needs the kit's `version.sh` and its `.gitattributes` line;
 annotated tag creates a draft with the top `NEWS.md` entry, a lightweight
 tag a public prerelease.
 
+`make dist` must put `DIST_VERSION` into the tarball's `version.sh`, since
+`git archive` bakes in `git describe`. Replace its `DESCRIBE` line, keep
+the date, and add the copy in place of the archived one:
+
+```make
+	V='$(or $(DIST_VERSION),v$(shell bash version.sh -V))' D="$$(bash version.sh -D)" \
+	&& mkdir -p tmp/ && sed "s|^DESCRIBE=.*|DESCRIBE='$$V $$D'|" version.sh > tmp/version.sh
+	git archive --prefix=NAME/ --add-file tmp/version.sh ... HEAD ':!version.sh'
+```
+
+Code that read `.version` runs `bash version.sh -V` instead, or `-deb`,
+`-npm` and so on for package versions. Delete `.version` and its
+`.gitattributes` line.
+
 ## Release helper
 
 Run `release-helper.sh` inside a consumer checkout to check it and push
