@@ -70,9 +70,4 @@ git restore -- Makefile
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
 grep -qF 'ci.yml must call release-kit/.github/workflows/release.yml' "$work/failure"
-
-sed -i '/# uses:/c\    runs-on: ubuntu-latest\n    steps:\n    - run: .github/workflows/gh-release.sh --upload' .github/workflows/ci.yml
-printf 'gh release create\n' > .github/workflows/gh-release.sh
-out=$("$helper")
-grep -qF 'ci.yml runs gh-release.sh' <<<"$out"
 echo 'Release helper tests passed.'

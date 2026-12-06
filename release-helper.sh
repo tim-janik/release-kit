@@ -106,8 +106,15 @@ if [[ $MODE == cliff ]]; then
   WORK=$(mktemp -d /tmp/release-cliff-XXXXXX)
   trap 'rm -rf "$WORK"' EXIT
   OUT=$WORK/news.md
-  TOKEN=$(grep -m1 -oE '^ *GITHUB_TOKEN=[^ ]+' "$HOME/.config/credentials.sh" 2>/dev/null || :)
-  [[ -z $TOKEN ]] || export "${TOKEN// /}"
+  # git-cliff queries the GitHub API; a token avoids rate limits, none is fine too.
+  if [[ -z ${GITHUB_TOKEN-} ]] && command -v gh >/dev/null; then
+    GITHUB_TOKEN=$(gh auth token 2>/dev/null || :) && export GITHUB_TOKEN
+  fi
+  # github-username-expander is a personal tool that may be missing.
+  if ! command -v github-username-expander >/dev/null; then
+    sed '/github-username-expander/d' "$CONFIG" > "$WORK/cliff.toml"
+    CONFIG=$WORK/cliff.toml
+  fi
   git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
   exit 0
@@ -144,27 +151,10 @@ awk '
 ok 'dist recipe uses DIST_VERSION'
 
 check 'CI release automation: .github/workflows/ci.yml'
-if grep -Eq "^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+" \
-     .github/workflows/ci.yml 2>/dev/null; then
-  ok 'ci.yml uses release-kit/.github/workflows/release.yml'
-else
-  grep -q 'gh-release\.sh' .github/workflows/ci.yml 2>/dev/null ||
-    fail_check 'ci.yml must call release-kit/.github/workflows/release.yml or run .github/workflows/gh-release.sh'
-  grep -q 'gh release' .github/workflows/gh-release.sh 2>/dev/null ||
-    fail_check "missing 'gh release' in .github/workflows/gh-release.sh"
-  ok 'ci.yml runs gh-release.sh'
-
-  if [[ -f .github/workflows/release-test.sh ]]; then
-    check 'release test: .github/workflows/release-test.sh'
-    if OUT=$(bash .github/workflows/release-test.sh 2>&1); then
-      ok 'release-test.sh passed'
-    else
-      error '.github/workflows/release-test.sh failed'
-      echo "$OUT" >&2
-      exit 127
-    fi
-  fi
-fi
+grep -Eq "^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+" \
+     .github/workflows/ci.yml 2>/dev/null ||
+  fail_check 'ci.yml must call release-kit/.github/workflows/release.yml'
+ok 'ci.yml uses release-kit/.github/workflows/release.yml'
 
 check 'clean working tree'
 if git diff --quiet "$TARGET" --; then
