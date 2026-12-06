@@ -30,8 +30,8 @@ while [[ $# -gt 0 ]]; do
 Usage: ${ME##*/} [OPTIONS] [COMMITISH]
 
 Check that a repository can release: a make rule builds the release artifacts
-and CI publishes them via .github/workflows/gh-release.sh. Then push a nightly
-or release tag, CI creates the GitHub release.
+and CI runs the release workflow. Then push a nightly or release tag to
+create the GitHub release.
 
 Without options, run all checks and show the nightly and release tag.
 COMMITISH (default: HEAD) selects the commit to check and tag. -r requires
@@ -144,26 +144,11 @@ awk '
 ' <<< "$MAKE_DB" || fail_check 'dist recipe does not use DIST_VERSION'
 ok 'dist recipe uses DIST_VERSION'
 
-check 'CI release helper: .github/workflows/gh-release.sh'
-grep -q 'gh release' .github/workflows/gh-release.sh 2>/dev/null ||
-  fail_check "missing 'gh release' in .github/workflows/gh-release.sh"
-ok 'gh-release.sh calls gh release'
-
 check 'CI release automation: .github/workflows/ci.yml'
-grep -q 'gh-release\.sh' .github/workflows/ci.yml 2>/dev/null ||
-  fail_check 'ci.yml does not run .github/workflows/gh-release.sh'
-ok 'ci.yml runs gh-release.sh'
-
-if [[ -f .github/workflows/release-test.sh ]]; then
-  check 'release test: .github/workflows/release-test.sh'
-  if OUT=$(bash .github/workflows/release-test.sh 2>&1); then
-    ok 'release-test.sh passed'
-  else
-    error '.github/workflows/release-test.sh failed'
-    echo "$OUT" >&2
-    exit 127
-  fi
-fi
+grep -Eq "^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+" \
+     .github/workflows/ci.yml 2>/dev/null ||
+  fail_check 'ci.yml must call release-kit/.github/workflows/release.yml'
+ok 'ci.yml uses release-kit/.github/workflows/release.yml'
 
 check 'clean working tree'
 if git diff --quiet "$TARGET" --; then
