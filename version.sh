@@ -2,7 +2,7 @@
 # Dedicated to the Public Domain under the Unlicense: https://unlicense.org/UNLICENSE
 set -Eeuo pipefail
 
-# .gitattributes: .version export-subst
+# .gitattributes: /version.sh export-subst text eol=lf
 DESCRIBE='$Format:%(describe:match=v[0-9]*.[0-9]*.[0-9]*) %ci$'
 
 # Unless hardcoded, use git fallback
