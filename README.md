@@ -14,6 +14,7 @@ workflows in this repository by branch, tag, or commit.
 | `test-release.sh` | offline tests for `gh-release.sh` |
 | `.github/workflows/release.yml` | reusable Release job; callers pass docker-image, docker-env or setup inputs |
 | `release-helper.sh` | maintainer tool: checks a consumer repo, pushes nightly/release tags |
+| `github-username-expander` | turns `@user` into `Full Name (@user)` in `-c` notes |
 | `test-release-helper.sh` | offline tests for `release-helper.sh` |
 | `.github/workflows/ci.yml` | kit CI: runs the test suites, shellcheck and actionlint on every push to trunk |
 

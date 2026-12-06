@@ -128,12 +128,8 @@ if [[ $MODE == cliff ]]; then
   if [[ -z ${GITHUB_TOKEN-} ]] && T=$(gh auth token 2>/dev/null) && [[ -n $T ]]; then
     export GITHUB_TOKEN=$T
   fi
-  # github-username-expander is a personal tool that may be missing.
-  if ! command -v github-username-expander >/dev/null; then
-    sed '/github-username-expander/d' "$CONFIG" > "$WORK/cliff.toml"
-    CONFIG=$WORK/cliff.toml
-  fi
-  "$CLIFF" -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
+  # cliff.toml runs the kit's github-username-expander
+  PATH=${SCRIPT%/*}:$PATH "$CLIFF" -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
   exit 0
 fi
