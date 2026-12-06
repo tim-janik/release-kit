@@ -94,9 +94,27 @@ if [[ $MODE == cliff ]]; then
     fail_check "cannot derive GitHub owner/repo from origin: $URL"
   ok "GitHub repo: $GH_REPO"
 
-  check 'git-cliff is installed'
-  command -v git-cliff >/dev/null || fail_check 'git-cliff not installed'
-  ok 'git-cliff is installed'
+  check 'git-cliff'
+  if ! CLIFF=$(command -v git-cliff); then
+    V=2.14.2 A=$(uname -sm)
+    case $A in
+      'Linux x86_64')  SUM=fa21e2fc70046fcfd0e43e5e4613873ab799aff3d9dc8559c00d31b270e417d0 ;;
+      'Linux aarch64') SUM=4be21b21ec9699af4d330b224aeba8a41d41d8f5b351ca2da8a9ea2bdc36380f ;;
+      *) fail_check "git-cliff not installed and no download for $A" ;;
+    esac
+    CLIFF=${XDG_CACHE_HOME:-$HOME/.cache}/release-kit/git-cliff-$V/git-cliff
+    if [[ ! -x $CLIFF ]]; then
+      TGZ=git-cliff-$V-${A#* }-unknown-linux-musl.tar.gz
+      echo "  FETCH     $TGZ"
+      mkdir -p "${CLIFF%/*}"
+      { curl -fsSL -o "$CLIFF.tgz" "https://github.com/orhun/git-cliff/releases/download/v$V/$TGZ" &&
+          sha256sum -c --status <<< "$SUM  $CLIFF.tgz" &&
+          tar -xzf "$CLIFF.tgz" -C "${CLIFF%/*}" --strip-components=1 "git-cliff-$V/git-cliff"; } ||
+        fail_check "cannot download $TGZ"
+      rm -f "$CLIFF.tgz"
+    fi
+  fi
+  ok "git-cliff: $CLIFF"
 
   check 'git-cliff config'
   [[ -f $CONFIG && -r $CONFIG ]] || fail_check "cannot read $CONFIG"
@@ -107,15 +125,15 @@ if [[ $MODE == cliff ]]; then
   trap 'rm -rf "$WORK"' EXIT
   OUT=$WORK/news.md
   # git-cliff queries the GitHub API; a token avoids rate limits, none is fine too.
-  if [[ -z ${GITHUB_TOKEN-} ]] && command -v gh >/dev/null; then
-    GITHUB_TOKEN=$(gh auth token 2>/dev/null || :) && export GITHUB_TOKEN
+  if [[ -z ${GITHUB_TOKEN-} ]] && T=$(gh auth token 2>/dev/null) && [[ -n $T ]]; then
+    export GITHUB_TOKEN=$T
   fi
   # github-username-expander is a personal tool that may be missing.
   if ! command -v github-username-expander >/dev/null; then
     sed '/github-username-expander/d' "$CONFIG" > "$WORK/cliff.toml"
     CONFIG=$WORK/cliff.toml
   fi
-  git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
+  "$CLIFF" -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
   exit 0
 fi

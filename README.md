@@ -84,6 +84,8 @@ GitHub release. The kit's CI runs `release-test.sh` and
 
 `-c` writes git-cliff notes for unreleased commits to `xnews.md`. It reads
 `GITHUB_TOKEN`, or else `gh auth token`, to avoid GitHub API rate limits.
+Without git-cliff installed, it downloads git-cliff once into
+`~/.cache/release-kit/`.
 
 ## Development
 
