@@ -32,10 +32,10 @@ while [[ $# -gt 0 ]]; do
 Usage: ${ME##*/} [OPTIONS] [COMMITISH]
 
 Check that a GitHub repository uses release-kit: an annotated version tag,
-/version.sh with export-subst, make install, make distcheck with DIST_VERSION
-filling artifacts/ and SHA256SUMS, and a workflow calling the kit's
-.github/workflows/release.yml. Then push a nightly or release tag to create
-the GitHub release.
+/version.sh with export-subst, make install, make distcheck baking DIST_VERSION
+into version.sh and filling artifacts/ and SHA256SUMS, and a workflow calling
+the kit's .github/workflows/release.yml. Then push a nightly or release tag to
+create the GitHub release.
 
 Without options, run all checks and show the nightly and release tag.
 COMMITISH (default: HEAD) selects the commit to check and tag. -r requires
@@ -188,6 +188,7 @@ check '/version.sh with export-subst'
 [[ -f version.sh ]] || fail_check 'missing /version.sh (try --install)'
 [[ $(git check-attr export-subst -- version.sh) == *': set' ]] ||
   fail_check "missing '/version.sh export-subst' in .gitattributes (try --install)"
+[[ ! -e .version ]] || fail_check 'read version.sh instead of .version, then remove .version'
 ok '/version.sh with export-subst'
 
 check 'install and distcheck targets'
@@ -201,11 +202,12 @@ DISTCHECK=$(make_rule distcheck)
   fail_check "missing 'install' or 'distcheck' target (${MAKEFILES:-no makefile})"
 ok "install and distcheck targets: $MAKEFILES"
 
-check 'distcheck uses DIST_VERSION'
+check 'distcheck bakes DIST_VERSION into version.sh'
 DISTRULES=$DISTCHECK
 [[ ! ${DISTCHECK%%$'\n'*} =~ :.*[[:space:]]dist([[:space:]]|$) ]] || DISTRULES+=$'\n'$(make_rule dist)
 grep -q 'DIST_VERSION' <<< "$DISTRULES" || fail_check 'distcheck recipe (or dist if a prerequisite) does not use DIST_VERSION'
-ok 'distcheck uses DIST_VERSION'
+grep -q 'version\.sh' <<< "$DISTRULES" || fail_check 'distcheck recipe (or dist if a prerequisite) must bake DIST_VERSION into version.sh'
+ok 'distcheck bakes DIST_VERSION into version.sh'
 
 check 'distcheck writes artifacts/ and SHA256SUMS'
 grep -q 'artifacts/' <<< "$DISTCHECK" && grep -q 'SHA256SUMS' <<< "$DISTCHECK" ||

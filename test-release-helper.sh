@@ -14,7 +14,7 @@ git init -q --initial-branch=trunk "$work/repo"
 cd "$work/repo"
 git config user.name 'Release Helper Test'
 git config user.email rht@example.invalid
-printf "install:\n\ttrue\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
+printf "install:\n\ttrue\n\ndist:\n\techo \$(DIST_VERSION) > version.sh\n\n" > Makefile
 printf "distcheck: dist\n\tcd artifacts/ && sha256sum -c SHA256SUMS\n" >> Makefile
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
 printf '## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
@@ -69,6 +69,16 @@ sed -i 's/ [$](DIST_VERSION)//' Makefile
 expect_failure "$helper"
 grep -qF 'does not use DIST_VERSION' "$work/failure"
 git restore -- Makefile
+
+sed -i 's/ > version.sh//' Makefile
+expect_failure "$helper"
+grep -qF 'must bake DIST_VERSION into version.sh' "$work/failure"
+git restore -- Makefile
+
+touch .version
+expect_failure "$helper"
+grep -qF 'read version.sh instead of .version' "$work/failure"
+rm .version
 
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
