@@ -108,7 +108,8 @@ if [[ $MODE == cliff ]]; then
   OUT=$WORK/news.md
   TOKEN=$(grep -m1 -oE '^ *GITHUB_TOKEN=[^ ]+' "$HOME/.config/credentials.sh" 2>/dev/null || :)
   [[ -z $TOKEN ]] || export "${TOKEN// /}"
-  git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
+  # cliff.toml runs the kit's github-username-expander
+  PATH=${SCRIPT%/*}:$PATH git-cliff -c "$CONFIG" --github-repo "$GH_REPO" -s all -u --tag-pattern '^v\d+\.\d+\.\d+$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
   exit 0
 fi

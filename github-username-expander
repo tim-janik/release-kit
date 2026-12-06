@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# This Source Code Form is licensed MPL-2.0: http://mozilla.org/MPL/2.0
+import sys, os, re, json, urllib.request
+
+userdict = {}
+
+def get_github_user_info (username):
+  req = urllib.request.Request (f"https://api.github.com/users/{username}")
+  if os.getenv ("GITHUB_TOKEN"):
+    req.add_header ('Authorization', f'token {os.getenv ("GITHUB_TOKEN")}')
+  try:
+    with urllib.request.urlopen (req) as response:
+      user_info = json.load (response)
+    return user_info.get ('name'), user_info.get ('company'), user_info.get ('blog')
+  except Exception as e:
+    print (f"Failed to fetch user information for {username}: {e}", file=sys.stderr)
+    return None, None, None
+
+def convert_handles_to_names (text):
+  username_pattern = re.compile (r' @([\w-]+)\b')
+  usernames = username_pattern.findall (text)
+
+  for username in usernames:
+    if username not in userdict:
+      name, company, blog = get_github_user_info (username)
+      userdict[username] = (name, company, blog)
+      if name:
+        text = text.replace (f'@{username}', name + f' (@{username})')
+  return text
+
+def main ():
+  # Read from stdin
+  input_text = sys.stdin.read ()
+  converted_text = convert_handles_to_names (input_text)
+  print (converted_text, end='')
+
+if __name__ == "__main__":
+  main ()
+
+# Usage:
+#   cat changelog.txt | github-username-expander
+# GITHUB_TOKEN is optional, it raises the GitHub API rate limit.
