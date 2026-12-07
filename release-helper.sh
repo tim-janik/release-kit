@@ -192,7 +192,8 @@ check '/version.sh with export-subst'
 ok '/version.sh with export-subst'
 
 check 'install and distcheck targets'
-MAKE_DB=$(LC_ALL=C make -prq) || :
+# make -q exits 1 when targets are out of date, 2 on errors
+MAKE_DB=$(LC_ALL=C make -prq) || [[ $? == 1 ]] || fail_check 'make failed, see the error above'
 MAKEFILES=$(sed -n 's/^MAKEFILE_LIST := //p' <<< "$MAKE_DB")
 [[ $MAKEFILES != *' '* ]] || MAKEFILES=${MAKEFILES%% *}...
 # Print the make DB entry of target $1: prerequisites and recipe.

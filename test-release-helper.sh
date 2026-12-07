@@ -70,6 +70,11 @@ expect_failure "$helper"
 grep -qF 'does not use DIST_VERSION' "$work/failure"
 git restore -- Makefile
 
+printf '$(error broken)\n' >> Makefile
+expect_failure "$helper"
+grep -qF 'make failed' "$work/failure"
+git restore -- Makefile
+
 sed -i 's/ > version.sh//' Makefile
 expect_failure "$helper"
 grep -qF 'must bake DIST_VERSION into version.sh' "$work/failure"
