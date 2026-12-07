@@ -70,6 +70,11 @@ expect_failure "$helper"
 grep -qF 'does not use DIST_VERSION' "$work/failure"
 git restore -- Makefile
 
+printf '$(error broken)\n' >> Makefile
+expect_failure "$helper"
+grep -qF 'make failed' "$work/failure"
+git restore -- Makefile
+
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
 grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"
