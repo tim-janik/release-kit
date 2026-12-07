@@ -65,6 +65,8 @@ SCRIPT=$(readlink -f -- "$0")
 KIT=${SCRIPT%/*}
 CONFIG=$KIT/cliff.toml
 USES_RELEASE_YML="^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+"
+# Copies of the kit's release scripts, or workflows that still run them
+old_release() { [[ -e .github/workflows/gh-release.sh ]] || grep -qEs '^[^#]*(gh-release|release-test)\.sh' .github/workflows/*.yml; }
 
 check 'Git repository'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'not inside a git repository'
@@ -160,7 +162,7 @@ if [[ $INSTALL -eq 1 ]]; then
     [[ ! -f .gitattributes ]] || sed -i '/^\/\?version\\\?\.sh[[:space:]]/d' .gitattributes
     cat "$KIT/.gitattributes" >> .gitattributes
   fi
-  if [[ ! -e .github/workflows/gh-release.sh ]] &&
+  if ! old_release &&
      ! grep -Eqs "$USES_RELEASE_YML" .github/workflows/ci.yml .github/workflows/release.yml; then
     echo "  INSTALL   .github/workflows/release.yml"
     mkdir -p .github/workflows
@@ -213,8 +215,8 @@ grep -q 'artifacts/' <<< "$DISTCHECK" && grep -q 'SHA256SUMS' <<< "$DISTCHECK" |
 ok 'distcheck writes artifacts/ and SHA256SUMS'
 
 check 'CI release workflow'
-[[ ! -e .github/workflows/gh-release.sh ]] ||
-  fail_check "make ci.yml's Release job call release-kit/.github/workflows/release.yml, then remove .github/workflows/gh-release.sh"
+! old_release ||
+  fail_check "make ci.yml's Release job call release-kit/.github/workflows/release.yml, then remove gh-release.sh, release-test.sh and their calls"
 grep -Eqs "$USES_RELEASE_YML" .github/workflows/ci.yml .github/workflows/release.yml ||
   fail_check 'ci.yml or release.yml must call release-kit/.github/workflows/release.yml (try --install)'
 ok 'CI calls release-kit/.github/workflows/release.yml'
