@@ -75,6 +75,11 @@ expect_failure "$helper"
 grep -qF 'make failed' "$work/failure"
 git restore -- Makefile
 
+touch .version
+expect_failure "$helper"
+grep -qF 'read version.sh instead of .version' "$work/failure"
+rm .version
+
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
 grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"

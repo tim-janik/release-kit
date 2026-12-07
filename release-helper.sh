@@ -186,6 +186,7 @@ check '/version.sh with export-subst'
 [[ -f version.sh ]] || fail_check 'missing /version.sh (try --install)'
 [[ $(git check-attr export-subst -- version.sh) == *': set' ]] ||
   fail_check "missing '/version.sh export-subst' in .gitattributes (try --install)"
+[[ ! -e .version ]] || fail_check 'read version.sh instead of .version, then remove .version'
 ok '/version.sh with export-subst'
 
 check 'install and distcheck targets'
