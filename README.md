@@ -67,12 +67,12 @@ annotated tag creates a draft with the top `NEWS.md` entry, a lightweight
 tag a public prerelease.
 
 `make dist` must put `DIST_VERSION` into the tarball's `version.sh`, since
-`git archive` bakes in `git describe`. Replace its `DESCRIBE` line, keep
-the date, and add the copy in place of the archived one:
+`git archive` bakes in `git describe`. `version.sh -bake VERSION` prints a
+copy with VERSION, or the current version if empty, and the date
+hardcoded. Add it in place of the archived one:
 
 ```make
-	V='$(or $(DIST_VERSION),v$(shell bash version.sh -V))' D="$$(bash version.sh -D)" \
-	&& mkdir -p tmp/ && sed "s|^DESCRIBE=.*|DESCRIBE='$$V $$D'|" version.sh > tmp/version.sh
+	mkdir -p tmp/ && bash version.sh -bake '$(DIST_VERSION)' > tmp/version.sh
 	git archive --prefix=NAME/ --add-file tmp/version.sh ... HEAD ':!version.sh'
 ```
 

@@ -41,6 +41,9 @@ while test $# -ne 0 ; do
       D="" ;;
     -D)
       V="" ;;
+    -bake)	# Print this script with version $2 (default: current) and the date hardcoded
+      sed "s|^DESCRIBE=.*|DESCRIBE='${2:-${DESCRIBE%% *}} $D'|" "$0"
+      exit 0 ;;
     *)	echo "$0: unknown option: $1" >&2 ;;
   esac
   shift

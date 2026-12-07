@@ -25,6 +25,11 @@ nightly_hash=$(git rev-parse --short HEAD)
 
 # version.sh describes from annotated tags only, also on a nightly tag.
 [[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == 0.1.0-rc.5-1+g* ]]
+# -bake hardcodes a given or the current version, and keeps the date.
+bash version.sh -bake v1.2.3.nightly4-gabc > "$work/baked.sh"
+[[ $(bash "$work/baked.sh") == "1.2.3.nightly4-gabc $(bash version.sh -D)" ]]
+bash version.sh -bake '' > "$work/baked.sh"
+[[ $(bash "$work/baked.sh") == "$(bash version.sh)" ]]
 
 export GH_TEST_LOG="$work/gh.log" GH_TEST_NOTES="$work/notes" DOCKER_TEST_LOG="$work/docker.log"
 cat > "$work/bin/gh" <<'EOF'
