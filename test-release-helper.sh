@@ -14,7 +14,7 @@ git init -q --initial-branch=trunk "$work/repo"
 cd "$work/repo"
 git config user.name 'Release Helper Test'
 git config user.email rht@example.invalid
-printf "install:\n\ttrue\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
+printf "install: install-bin\n\ninstall-bin:\n\ttouch \$(DESTDIR)/bin\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
 printf "distcheck: dist\n\tcd artifacts/ && sha256sum -c SHA256SUMS\n" >> Makefile
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
 printf '## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
@@ -68,6 +68,11 @@ grep -qF 'tag v0.2.0 already exists locally' "$work/failure"
 sed -i 's/ [$](DIST_VERSION)//' Makefile
 expect_failure "$helper"
 grep -qF 'does not use DIST_VERSION' "$work/failure"
+git restore -- Makefile
+
+sed -i 's/[$](DESTDIR)//' Makefile
+expect_failure "$helper"
+grep -qF 'does not use DESTDIR' "$work/failure"
 git restore -- Makefile
 
 printf '$(error broken)\n' >> Makefile
