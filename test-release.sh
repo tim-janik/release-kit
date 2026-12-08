@@ -166,7 +166,7 @@ git checkout -q trunk
 : > "$GH_TEST_LOG"
 git tag -a v0.1.0-nightly.2 -m 'second tag'
 expect_failure env FAKE_MAKE_STATUS=3 "$scripts/gh-release.sh" --upload v0.1.0-nightly.1
-grep -qF 'differs from version tag v0.1.0-nightly.2' "$work/failure"
+grep -qF 'lightweight tag v0.1.0-nightly.1 is on a commit with an annotated version tag' "$work/failure"
 [[ ! -s $GH_TEST_LOG ]]
 git tag -d v0.1.0-nightly.2 > /dev/null
 
@@ -193,6 +193,9 @@ grep -qF "SHA256SUMS lacks example-0.1.0-nightly.1-g$nightly_hash" "$work/failur
 [[ ! -s $GH_TEST_LOG ]]
 expect_failure env FAKE_MAKE_STATUS=3 "$scripts/gh-release.sh" --upload v0.1.0-nightly.1
 expect_failure "$scripts/gh-release.sh" v0.0.0
+grep -qF 'v0.0.0 does not point to HEAD' "$work/failure"
+expect_failure "$scripts/gh-release.sh"
+grep -qF 'missing release tag' "$work/failure"
 expect_failure "$scripts/gh-release.sh" --docker v0.1.0-nightly.1
 [[ ! -s $GH_TEST_LOG ]]
 echo 'Release tests passed.'

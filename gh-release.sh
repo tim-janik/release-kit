@@ -2,7 +2,7 @@
 # This Source Code Form is licensed MPL-2.0: http://mozilla.org/MPL/2.0
 set -Eeuo pipefail && SCRIPTNAME=${0##*/} && die() { [ -z "$*" ] || echo "$SCRIPTNAME: $*" >&2; exit 127 ; }
 
-# Usage: gh-release.sh [-x] [--docker] [--upload] [TAG]
+# Usage: gh-release.sh [-x] [--docker] [--upload] [TAG]    (TAG default: $GITHUB_REF_NAME)
 # Build assets via `make distcheck` (docker: DOCKER_IMAGE, DOCKER_ENV,
 # DOCKER_PLATFORM) and create a GitHub release: lightweight tags give public
 # prereleases, annotated tags drafts, echoed unless --upload. Projects
@@ -32,13 +32,9 @@ while test $# -ne 0 ; do
   esac
   shift
 done
-VERSION_TAG=v$(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) || die 'missing version.sh'
-TAG=${TAG:-$VERSION_TAG}
+[[ -n $TAG ]] || die 'missing release tag'
 [[ $TAG == v[0-9]*.[0-9]* && $TAG =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || die "invalid release tag: $TAG"
 [[ $(git rev-parse "refs/tags/$TAG^{commit}") == "$(git rev-parse HEAD)" ]] || die "$TAG does not point to HEAD"
-# Allow lightweight tags only on commits without an annotated version tag.
-[[ $TAG == "$VERSION_TAG" ]] || ! git describe --exact-match --match='v[0-9]*.[0-9]*' &>/dev/null ||
-  die "$TAG differs from version tag $VERSION_TAG"
 VERSION=${TAG#v}
 
 # Project name from .git/config or checkout directory.
@@ -55,6 +51,9 @@ extract_version()
 # PRERELEASE for lightweight tags, DRAFT for annotated.
 KIND=--prerelease
 [[ $(git cat-file -t "refs/tags/$TAG") != tag ]] || KIND=--draft
+# Allow lightweight tags only on commits without an annotated version tag.
+[[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*.[0-9]*' &>/dev/null ||
+  die "lightweight tag $TAG is on a commit with an annotated version tag"
 NEWS_VERSION=$(extract_version NEWS.md 2>/dev/null || :)
 [[ $KIND != --draft || $NEWS_VERSION == "$VERSION" ]] || die 'NEWS mismatch'
 # Lightweight tags may move or vanish, so their assets carry the commit hash.
