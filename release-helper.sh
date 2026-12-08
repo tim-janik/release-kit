@@ -33,9 +33,8 @@ Usage: ${ME##*/} [OPTIONS] [COMMITISH]
 
 Check that a GitHub repository uses release-kit: an annotated version tag,
 /version.sh with export-subst, make install with DESTDIR, make distcheck with
-DIST_VERSION filling artifacts/ and SHA256SUMS, and a workflow calling the kit's
-.github/workflows/release.yml. Then push a nightly or release tag to create
-the GitHub release.
+DIST_VERSION, and a workflow calling the kit's .github/workflows/release.yml.
+Then push a nightly or release tag to create the GitHub release.
 
 Without options, run all checks and show the nightly and release tag.
 COMMITISH (default: HEAD) selects the commit to check and tag. -r requires
@@ -203,8 +202,7 @@ MAKEFILES=$(sed -n 's/^MAKEFILE_LIST := //p' <<< "$MAKE_DB")
 make_rule() { awk -v T="$1:" '/^# Files$/ { f = 1 } f && index($0, T) == 1 { r = 1 } r && /^$/ { exit } r' <<< "$MAKE_DB"; }
 # Print the make DB entries of target $1 and its direct prerequisites.
 make_rules() { local T; make_rule "$1"; for T in $(make_rule "$1" | sed -n '1{ s/^[^:]*://; s/|//; p; }'); do make_rule "$T"; done; }
-DISTCHECK=$(make_rule distcheck)
-[[ -n $(make_rule install) && -n $DISTCHECK ]] ||
+[[ -n $(make_rule install) && -n $(make_rule distcheck) ]] ||
   fail_check "missing 'install' or 'distcheck' target (${MAKEFILES:-no makefile})"
 ok "install and distcheck targets: $MAKEFILES"
 
@@ -215,11 +213,6 @@ ok 'install uses DESTDIR'
 check 'distcheck uses DIST_VERSION'
 grep -q 'DIST_VERSION' <<< "$(make_rules distcheck)" || fail_check 'distcheck recipe (or of a prerequisite) does not use DIST_VERSION'
 ok 'distcheck uses DIST_VERSION'
-
-check 'distcheck writes artifacts/ and SHA256SUMS'
-grep -q 'artifacts/' <<< "$DISTCHECK" && grep -q 'SHA256SUMS' <<< "$DISTCHECK" ||
-  fail_check "distcheck recipe lacks 'artifacts/' or 'SHA256SUMS'"
-ok 'distcheck writes artifacts/ and SHA256SUMS'
 
 check 'CI release workflow'
 ! old_release ||

@@ -103,11 +103,6 @@ git add .; git commit -qm 'Install release-kit files'
 git push -q origin trunk
 "$helper" > /dev/null
 
-printf 'distcheck:\n\ttrue\n' >> Makefile
-expect_failure "$helper"
-grep -qF "distcheck recipe lacks 'artifacts/' or 'SHA256SUMS'" "$work/failure"
-git restore -- Makefile
-
 touch .github/workflows/gh-release.sh
 expect_failure "$helper"
 grep -qF "make ci.yml's Release job call release-kit" "$work/failure"
