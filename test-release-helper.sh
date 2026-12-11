@@ -118,7 +118,11 @@ printf '# Release used to run gh-release.sh\n' >> .github/workflows/release.yml
 "$helper" > /dev/null
 git reset -q --hard
 
+# Origin problems do not hide local checks and are reported together.
 git remote set-url origin "$work/origin.git"
+git commit -q --allow-empty -m 'Local only'
 expect_failure "$helper"
+grep -qF 'release tag: v0.2.0' "$work/failure"
 grep -qF 'origin is not a GitHub URL' "$work/failure"
+grep -qF 'HEAD is not on any cached origin branch' "$work/failure"
 echo 'Release helper tests passed.'

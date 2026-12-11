@@ -67,19 +67,21 @@ CONFIG=$KIT/cliff.toml
 USES_RELEASE_YML="^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+"
 # Copies of the kit's release scripts, or workflows that still run them
 old_release() { [[ -e .github/workflows/gh-release.sh ]] || grep -qEs '^[^#]*(gh-release|release-test)\.sh' .github/workflows/*.yml; }
+# Check that 'origin' is on GitHub, set URL and REPO from it
+origin_on_github() {
+  check "Git remote 'origin' on GitHub"
+  URL=$(git config --get remote.origin.url) || { error "missing remote 'origin'"; return 1; }
+  URL=${URL%/}
+  URL=${URL%.git}
+  REPO=${URL##*/}
+  [[ $URL =~ github\.com[:/][^/]+/[^/]+$ ]] || { error "origin is not a GitHub URL: $URL"; return 1; }
+  ok "Git remote 'origin' is on GitHub"
+}
 
 check 'Git repository'
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'not inside a git repository'
 ok "Git repository: $ROOT"
 cd "$ROOT"
-
-check "Git remote 'origin' on GitHub"
-URL=$(git config --get remote.origin.url) || fail_check "missing remote 'origin'"
-URL=${URL%/}
-URL=${URL%.git}
-REPO=${URL##*/}
-[[ $URL =~ github\.com[:/][^/]+/[^/]+$ ]] || fail_check "origin is not a GitHub URL: $URL"
-ok "Git remote 'origin' is on GitHub"
 
 if [[ -n $COMMITISH ]]; then
   check "commit $COMMITISH"
@@ -88,6 +90,7 @@ if [[ -n $COMMITISH ]]; then
 fi
 
 if [[ $MODE == cliff ]]; then
+  origin_on_github || exit 127
   [[ -z $COMMITISH ]] || die "COMMITISH does not apply to -c"
   if [[ -s xnews.md && $FORCE -eq 0 ]]; then
     echo "  CLIFF     cached xnews.md (use -f to regenerate)"
@@ -228,11 +231,6 @@ else
   warn "working tree differs from $TARGET"
 fi
 
-check "$TARGET on a cached origin branch"
-[[ -n $(git branch -r --contains "$TARGET" --list 'origin/*') ]] ||
-  fail_check "$TARGET is not on any cached origin branch (try 'git fetch origin' or 'git push origin $BRANCH')"
-ok "$TARGET is on a cached origin branch"
-
 FAIL=0
 if [[ $MODE == check || $MODE == nightly ]]; then
   check 'nightly tag from the latest version tag'
@@ -261,16 +259,26 @@ if [[ $MODE == check || $MODE == release ]]; then
   fi
 fi
 
-[[ $MODE != check ]] || exit "$FAIL"
+if [[ $MODE != check ]]; then
+  check "tag $TAG is unused locally"
+  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    fail_check "tag $TAG already exists locally"
+  fi
+  ok "tag $TAG is unused locally"
+fi
+
+origin_on_github || FAIL=1
+check "$TARGET on a cached origin branch"
+if [[ -n $(git branch -r --contains "$TARGET" --list 'origin/*') ]]; then
+  ok "$TARGET is on a cached origin branch"
+else
+  error "$TARGET is not on any cached origin branch (try 'git fetch origin' or 'git push origin $BRANCH')"
+  FAIL=1
+fi
+[[ $MODE != check && $FAIL -eq 0 ]] || exit "$FAIL"
 
 echo "  PACKAGE:  $REPO"
 echo "  TAG:      $TAG"
-
-check "tag $TAG is unused locally"
-if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-  fail_check "tag $TAG already exists locally"
-fi
-ok "tag $TAG is unused locally"
 
 check "tag $TAG is unused on origin"
 if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
