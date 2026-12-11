@@ -42,6 +42,7 @@ while test $# -ne 0 ; do
     -D)
       V="" ;;
     -bake)	# Print this script with version $2 (default: current) and the date hardcoded
+      [[ ${2:-${DESCRIBE%% *}} =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9._-]*$ ]] || { echo "$0: invalid version tag characters for -bake" >&2; exit 1; }
       sed "s|^DESCRIBE=.*|DESCRIBE='${2:-${DESCRIBE%% *}} $D'|" "$0"
       exit 0 ;;
     *)	echo "$0: unknown option: $1" >&2 ;;

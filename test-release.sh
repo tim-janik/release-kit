@@ -78,6 +78,12 @@ expect_failure()
   fi
 }
 
+expect_failure bash version.sh -bake 1.2.3
+expect_failure bash version.sh -bake v1.2
+expect_failure bash version.sh -bake v1.2.x
+expect_failure bash version.sh -bake v1.2.3+build
+expect_failure bash version.sh -bake "v1.2.3'x"
+
 # First lightweight tag has no earlier release.
 git checkout -q v0.0.0
 "$scripts/gh-release.sh" v0.0.0 > "$work/echo"
