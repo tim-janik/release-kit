@@ -1,54 +1,34 @@
 # release-kit
 
-Shared release tooling for the tim-janik repositories. Consumers call
-workflows in this repository by branch, tag, or commit.
+Shared release tooling for the tim-janik repositories.
 
-## Files
+## Consumer requirements
 
-| file | purpose |
-| --- | --- |
-| `ircbot.py` | announces CI results on IRC |
-| `test_ircbot.py` | unit tests for `ircbot.py` |
-| `.github/workflows/ping-irc.yml` | reusable Ping-IRC job; callers pass `join(needs.*.result)`, no secrets required |
-| `gh-release.sh` | builds release assets and creates the GitHub release |
-| `test-release.sh` | offline tests for `gh-release.sh` |
-| `.github/workflows/release.yml` | reusable Release job; takes docker-image, docker-env or setup |
-| `release-helper.sh` | maintainer tool; checks a repo and pushes nightly/release tags |
-| `github-username-expander` | turns `@user` into `Full Name (@user)` in `-c` notes |
-| `test-release-helper.sh` | offline tests for `release-helper.sh` |
-| `.github/workflows/ci.yml` | kit CI: tests, shellcheck and actionlint on every push to trunk |
+- Use annotated tags starting with `v` and one or more dot-separated numbers,
+  such as `v1`, `v1.2`, `v1.2.3-rc.1` or `v1.2.3.4`. Use a narrower workflow
+  filter if you move tags like `v1` between releases and want to skip those pushes.
+- `distcheck` (or `dist`) cleans `artifacts/`, writes the release assets and
+  creates `artifacts/SHA256SUMS`, and honors `DIST_VERSION`.
+- `install` and `uninstall` honor a custom install prefix and `DESTDIR`.
+- Reuse the kit's `version.sh` and its `.gitattributes` entry as-is.
+- Use the kit's `release.yml` workflow for GitHub releases, not a local
+  `gh-release.sh`.
+- Optionally use the kit's IRC notifier, with `channel` and `server` set for
+  the project.
 
-## Consumer wiring
+Run `release-helper.sh` in a consumer checkout to check these requirements.
+Use `-n` to push a lightweight tag for a public prerelease or `-r` to push
+an annotated tag for a draft release. `--install` adds `version.sh`, its
+`.gitattributes` entry, and a Release workflow. `--help` lists all options,
+including `-c` git-cliff notes.
 
-Announce CI results from any repository:
+## Release workflow
 
-```yaml
-  Ping-IRC:
-    # !cancelled() && push on trunk or tag, needs: [ CI, Release ]
-    uses: tim-janik/release-kit/.github/workflows/ping-irc.yml@trunk
-    with: { jobs: "${{ join(needs.*.result, ' ') }}" }   # no secrets: inherit
-```
-
-Scheduled (nightly) runs carry no push payload, so they pass a `title` and
-get "<title> <git describe --always> - <run URL>" announced; the kit checks
-out the caller repository just to run `git describe`:
-
-```yaml
-  Ping-IRC:
-    # schedule: cron '42 3 * * *', needs: [ Distcheck ]
-    uses: tim-janik/release-kit/.github/workflows/ping-irc.yml@trunk
-    with:
-      jobs: "${{ join(needs.*.result, ' ') }}"
-      title: 'Distcheck'
-```
-
-## GitHub releases
-
-Replace the caller's Release job with a call to `release.yml`. Keep the
-tag filter, `needs`, and write permission. The workflow runs the kit's
-root `gh-release.sh` in the caller checkout. Remove the caller's copies of
-`gh-release.sh` and `release-test.sh` under `.github/workflows/` and any
-calls to those copies, including calls from Makefiles.
+Replace the project's Release job with a call to `release.yml`. Use
+`on.push.tags: ['v[0-9]*']` to include single-number tags. Keep `needs`
+and write permission. Pass the existing Docker image as
+`docker-image`, its variables as `docker-env`, or package install commands
+as `setup`.
 
 ```yaml
   Release:
@@ -58,24 +38,30 @@ calls to those copies, including calls from Makefiles.
     uses: tim-janik/release-kit/.github/workflows/release.yml@trunk
 ```
 
-Pass the existing Docker image as `docker-image`, its variables as
-`docker-env`, or package install commands as `setup`.
+Remove the project's copies of `gh-release.sh`, `release-test.sh`, and their
+calls. The workflow runs the kit's `gh-release.sh` in the project checkout.
 
-The caller needs the kit's `version.sh` and its `.gitattributes` line;
-`release-helper.sh --help` lists the other repository requirements. An
-annotated tag creates a draft with the top `NEWS.md` entry, a lightweight
-tag a public prerelease.
+## IRC notifications
 
-## Release helper
+Call `ping-irc.yml` from a job that depends on the jobs to announce. Set
+`channel` and `server` for the project. The defaults are `#Anklang` on
+`irc.libera.chat:6697`.
 
-Run `release-helper.sh` inside a consumer checkout to check it and push
-nightly or release tags; CI creates the GitHub release. Run it with
-`--help` for the options, including `--install` and `-c` git-cliff notes.
-The kit's CI runs `test-release.sh` and `test-release-helper.sh`;
-consumers never run them.
+This example announces only pushes to `trunk` or tags.
+
+```yaml
+  Ping-IRC:
+    needs: [ Build-And-Test, Release ]
+    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref_name == 'trunk' || github.ref_type == 'tag') }}
+    uses: tim-janik/release-kit/.github/workflows/ping-irc.yml@trunk
+    with:
+      jobs: "${{ join(needs.*.result, ' ') }}"
+      channel: '#project'
+      server: 'irc.example.org:6697'
+```
 
 ## Development
 
 Run `python3 test_ircbot.py`, `bash test-release.sh`, and
-`bash test-release-helper.sh`. The kit's CI runs these tests on every push
-to `trunk`. Consumers can pin a tag or commit to keep a fixed version.
+`bash test-release-helper.sh`. The kit's CI runs these on every push to
+`trunk`. Consumers can pin a tag or commit.
