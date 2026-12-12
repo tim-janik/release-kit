@@ -79,13 +79,13 @@ uses_release_workflow() {
   grep -Eqs "$USES_RELEASE_YML" .github/workflows/ci.yml .github/workflows/release.yml
 }
 
-# Check that 'origin' is on GitHub, set URL and REPO from it
+# Check that 'origin' is on GitHub, set URL and PROJECT from it
 origin_on_github() {
   check "Git remote 'origin' on GitHub"
   URL=$(git config --get remote.origin.url) || { error "add a GitHub remote named 'origin'"; return 1; }
   URL=${URL%/}
   URL=${URL%.git}
-  REPO=${URL##*/}
+  PROJECT=${URL##*/}
   [[ $URL =~ github\.com[:/][^/]+/[^/]+$ ]] || { error "origin is not a GitHub URL: $URL"; return 1; }
   ok "Git remote 'origin' is on GitHub"
 }
@@ -130,18 +130,18 @@ generate_news() {
 
   OWNER=${URL%/*}
   OWNER=${OWNER##*[/:]}
-  GH_REPO=$OWNER/$REPO
-  check "GitHub owner and repo from 'origin'"
-  [[ ($URL == *://* || $URL == *@*) && "$GH_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
-    fail_check "cannot derive GitHub owner/repo from origin: $URL"
-  ok "found GitHub repository $GH_REPO on origin"
+  REPOSITORY=$OWNER/$PROJECT
+  check "GitHub repository from 'origin'"
+  [[ ($URL == *://* || $URL == *@*) && "$REPOSITORY" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+    fail_check "cannot derive GitHub repository from origin: $URL"
+  ok "found GitHub repository $REPOSITORY on origin"
 
   check 'git-cliff config'
   [[ -f $CONFIG && -r $CONFIG ]] || fail_check "cannot read $CONFIG"
   ok "git-cliff can read $CONFIG"
   find_git_cliff
 
-  echo "  CLIFF     $GH_REPO > xnews.md"
+  echo "  CLIFF     $REPOSITORY > xnews.md"
   WORK=$(mktemp -d /tmp/release-cliff-XXXXXX)
   trap 'rm -rf "$WORK"' EXIT
   OUT=$WORK/news.md
@@ -150,7 +150,7 @@ generate_news() {
     export GITHUB_TOKEN=$T
   fi
   # cliff.toml runs the kit's github-username-expander
-  PATH=$KIT:$PATH "$CLIFF" -c "$CONFIG" --github-repo "$GH_REPO" -s all -u \
+  PATH=$KIT:$PATH "$CLIFF" -c "$CONFIG" --github-repo "$REPOSITORY" -s all -u \
     --tag-pattern '^v[0-9]+(\.[0-9]+)*$' | tee "$OUT" || die 'git-cliff failed'
   mv "$OUT" xnews.md
 }
@@ -382,7 +382,7 @@ if (( ERRORS )); then
 fi
 [[ $MODE != check ]] || exit 0
 
-echo "  PACKAGE:  $REPO"
+echo "  PROJECT:  $PROJECT"
 echo "  TAG:      $TAG"
 git -P log --graph -1 --oneline "$COMMIT"
 if [[ $FORCE == 0 ]]; then
@@ -392,7 +392,7 @@ if [[ $FORCE == 0 ]]; then
 fi
 set -x
 if [[ $MODE == release ]]; then
-  git tag -m "$REPO ${TAG#v}" "$TAG" "$COMMIT"
+  git tag -m "$PROJECT ${TAG#v}" "$TAG" "$COMMIT"
 else
   git tag "$TAG" "$COMMIT"
 fi
