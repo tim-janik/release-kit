@@ -43,8 +43,8 @@ bash version.sh --bake "$(bash version.sh -V)" > "$work/baked.sh"
 [[ $(bash "$work/baked.sh") == "$(bash version.sh)" ]]
 bash version.sh --bake 1.2.3 > "$work/baked.sh"
 [[ $(bash "$work/baked.sh" -V) == 1.2.3 ]]
-bash version.sh -bake 1.2.3.nightly4-gabc > "$work/baked.sh"
-[[ $(bash "$work/baked.sh") == "1.2.3.nightly4-gabc $(bash version.sh -D)" ]]
+bash version.sh -bake 1.2.3.nightly4+gabc > "$work/baked.sh"
+[[ $(bash "$work/baked.sh") == "1.2.3.nightly4+gabc $(bash version.sh -D)" ]]
 bash version.sh -bake '' > "$work/baked.sh"
 [[ $(bash "$work/baked.sh") == "$(bash version.sh)" ]]
 
@@ -163,7 +163,7 @@ expect_failure grep -q baseline "$work/echo"
 [[ $(grep -cx create "$GH_TEST_LOG") == 1 ]]
 grep -qx -- '--prerelease' "$GH_TEST_LOG"
 grep -qxi 'example 0.1.0-nightly.1' "$GH_TEST_LOG"
-grep -qx "artifacts/example-0.1.0-nightly.1-g$nightly_hash.tar.xz" "$GH_TEST_LOG"
+grep -qx "artifacts/example-0.1.0-nightly.1+g$nightly_hash.tar.xz" "$GH_TEST_LOG"
 grep -q 'Nightly work' "$GH_TEST_NOTES"
 expect_failure grep -q baseline "$GH_TEST_NOTES"
 
@@ -213,7 +213,7 @@ GITHUB_REF_NAME=v0.1.0-nightly.1 "$scripts/gh-release.sh" --upload --docker
 [[ $(grep -B1 -x 'GOPATH=/tmp/go' "$DOCKER_TEST_LOG" | head -n1) == --env ]]
 [[ $(grep -cx -- '--env' "$DOCKER_TEST_LOG") == 4 ]]
 grep -qx 'GOCACHE=/tmp/go-build' "$DOCKER_TEST_LOG"
-[[ $(tail -n4 "$DOCKER_TEST_LOG") == $'example-ci:latest\nmake\ndistcheck\nDIST_VERSION=0.1.0-nightly.1-g'"$nightly_hash" ]]
+[[ $(tail -n4 "$DOCKER_TEST_LOG") == $'example-ci:latest\nmake\ndistcheck\nDIST_VERSION=0.1.0-nightly.1+g'"$nightly_hash" ]]
 [[ $(grep -cx create "$GH_TEST_LOG") == 1 ]]
 unset DOCKER_IMAGE DOCKER_ENV
 
@@ -225,7 +225,7 @@ expect_failure grep -Eq '^(list|delete|upload|api)$' "$GH_TEST_LOG"
 expect_failure env FAKE_MAKE_BADSUM=1 "$scripts/gh-release.sh" --upload v0.1.0-nightly.1
 [[ ! -s $GH_TEST_LOG ]]
 expect_failure env FAKE_MAKE_VERSION=0.1.0-nightly.1 "$scripts/gh-release.sh" --upload v0.1.0-nightly.1
-grep -qF "SHA256SUMS lacks example-0.1.0-nightly.1-g$nightly_hash" "$work/failure"
+grep -qF "SHA256SUMS lacks example-0.1.0-nightly.1+g$nightly_hash" "$work/failure"
 [[ ! -s $GH_TEST_LOG ]]
 expect_failure env FAKE_MAKE_STATUS=3 "$scripts/gh-release.sh" --upload v0.1.0-nightly.1
 expect_failure "$scripts/gh-release.sh" v0.0.0
