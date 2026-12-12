@@ -13,7 +13,7 @@ DESCRIBE='$Format:%(describe:match=v[0-9]*,exclude=*[!a-zA-Z0-9.-]*) %ci$'
 # Split version and date
 V=${DESCRIBE%% *} && D=${DESCRIBE#* }
 
-# Strip ^v, ensure V, use +gHASH
+# Strip ^v, ensure V, use +g<hash>
 V=$(sed -E 's/^v//; s/-([0-9]+)-g([a-f0-9]+)$/-\1+g\2/' <<<"${V:-v0.0.0}")	# 1.2.3-45+g6789abc
 
 # Packaging formats
@@ -26,17 +26,17 @@ while test $# -ne 0 ; do
       V=${V/+/-}
       ;;
     --go|-go|--npm|-npm)	# SemVer handling, which allows no .post suffixes
-      # Given MAJOR.MINOR.MICRO[-PATCH+gHASH] (no -rcN), semver packaging formats need
+      # Given MAJOR.MINOR.MICRO[-PATCH+g<hash>] (no -rcN), semver packaging formats need
       # to increment MICRO and add -0. to express *after* .MICRO and *before* .MICRO+1
       if [[ $V =~ ^([0-9]+\.[0-9]+)\.([0-9]+)-([0-9]+\+g[a-f0-9]+)$ ]]; then	# 1.2.3-45+g6789abc
         V="${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1))-0.${BASH_REMATCH[3]}"	# 1.2.4-0.45+g6789abc
       elif [[ $V =~ ^(.*)-([0-9]+\+g[a-f0-9]+)$ ]]; then
-        # Turn -PATCH+gHASH into .PATCH+gHASH
+        # Turn -PATCH+g<hash> into .PATCH+g<hash>
         V="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"		# 1.2.3-rc4.45+g6789abc
       fi
       ;;
     --pypi|-pypi)	# Note, pip treats 1.2.3-45 as 1.2.3.post45
-      # But PyPi cannot handle +gHASH
+      # But PyPi cannot handle +g<hash>
       V="${V/+*/}"
       ;;
     -V)
