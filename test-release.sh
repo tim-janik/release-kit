@@ -16,6 +16,7 @@ git config user.email test-release@example.invalid
 git remote add origin git@example.invalid:owner/example.git
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
 git add .; git commit -qm baseline; git tag v0.0.0
+[[ $(bash version.sh -V) == 0.0.0 ]]
 printf '# NEWS\n\n## 0.1.0-rc.5\n\nCandidate notes.\n\n## 0.0.0\n\nOld notes.\n' > NEWS.md
 git add NEWS.md; git commit -qm 'Add release notes'
 git tag -a v0.1.0-rc.5 -m candidate
@@ -79,10 +80,23 @@ expect_failure()
 }
 
 expect_failure bash version.sh -bake 1.2.3
-expect_failure bash version.sh -bake v1.2
-expect_failure bash version.sh -bake v1.2.x
-expect_failure bash version.sh -bake v1.2.3+build
 expect_failure bash version.sh -bake "v1.2.3'x"
+
+for tag in v1 v1.2 v1.2.3.4 v1.2.3.4.5 v2026.12_custom+1; do
+  git tag -a "$tag" -m "$tag"
+  echo "## $tag 2026-12-11" > NEWS.md
+  [[ $(bash version.sh -V) == "${tag#v}" ]]
+  [[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == "${tag#v}" ]]
+  bash version.sh -bake "$tag" > "$work/baked.sh"
+  [[ $(bash "$work/baked.sh" -V) == "${tag#v}" ]]
+  [[ $(bash "$work/baked.sh" -go -V) == "${tag#v}" ]]
+  "$scripts/gh-release.sh" "$tag" > "$work/echo"
+  git tag -d "$tag" >/dev/null
+done
+git restore NEWS.md
+git tag -a "v1'2" -m 'Unrelated tag'
+[[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == 0.1.0-rc.5-1+g* ]]
+git tag -d "v1'2" >/dev/null
 
 # First lightweight tag has no earlier release.
 git checkout -q v0.0.0

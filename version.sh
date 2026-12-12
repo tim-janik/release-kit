@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Dedicated to the Public Domain under the Unlicense: https://unlicense.org/UNLICENSE
 set -Eeuo pipefail
+export LC_ALL=C	# affects [a-z]
 
 # .gitattributes: /version.sh export-subst text eol=lf
-DESCRIBE='$Format:%(describe:match=v[0-9]*.[0-9]*.[0-9]*) %ci$'
+DESCRIBE='$Format:%(describe:match=v[0-9]*,exclude=*[!a-zA-Z0-9.+_-]*) %ci$'
 
 # Unless hardcoded, use git fallback
 ! [[ "$DESCRIBE" =~ \$ ]] ||
@@ -13,7 +14,7 @@ DESCRIBE='$Format:%(describe:match=v[0-9]*.[0-9]*.[0-9]*) %ci$'
 V=${DESCRIBE%% *} && D=${DESCRIBE#* }
 
 # Strip ^v, ensure V, use +gHASH
-V=$(sed -E 's/^v//; s/-([0-9]+)-g/-\1+g/' <<<"${V:-v0.0.0}")	# 1.2.3-45+g6789abc
+V=$(sed -E 's/^v//; s/-([0-9]+)-g([a-f0-9]+)$/-\1+g\2/' <<<"${V:-v0.0.0}")	# 1.2.3-45+g6789abc
 
 # Packaging formats
 while test $# -ne 0 ; do
@@ -25,13 +26,14 @@ while test $# -ne 0 ; do
       V=${V/+/-}
       ;;
     -go|-npm)	# SemVer handling, which allows no .post suffixes
-      # Turn -PATCH+gHASH into .PATCH+gHASH
-      [[ "$V" =~ ^(.*)-([0-9]+\+.*)$ ]] &&
-	V="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"		# 1.2.3-rc4.45+g6789abc
       # Given MAJOR.MINOR.MICRO[-PATCH-gHASH] (no -rcN), semver packaging formats need
       # to increment MICRO and add -0. to express *after* .MICRO and *before* .MICRO+1
-      [[ "$V" =~ ^([0-9]+\.[0-9]+)\.([0-9]+)\.([0-9].*)$ ]] &&	# 1.2.3.45+g6789abc
-	V="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1))-0.${BASH_REMATCH[3]}"	# 1.2.4-0.45+g6789abc
+      if [[ $V =~ ^([0-9]+\.[0-9]+)\.([0-9]+)-([0-9]+\+g[a-f0-9]+)$ ]]; then	# 1.2.3-45+g6789abc
+        V="${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1))-0.${BASH_REMATCH[3]}"	# 1.2.4-0.45+g6789abc
+      elif [[ $V =~ ^(.*)-([0-9]+\+g[a-f0-9]+)$ ]]; then
+        # Turn -PATCH+gHASH into .PATCH+gHASH
+        V="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"		# 1.2.3-rc4.45+g6789abc
+      fi
       ;;
     -pypi)	# Note, pip treats 1.2.3-45 as 1.2.3.post45
       # But PyPi cannot handle +gHASH
@@ -42,8 +44,9 @@ while test $# -ne 0 ; do
     -D)
       V="" ;;
     -bake)	# Print this script with version $2 (default: current) and the date hardcoded
-      [[ ${2:-${DESCRIBE%% *}} =~ ^v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9._-]*$ ]] || { echo "$0: invalid version tag characters for -bake" >&2; exit 1; }
-      sed "s|^DESCRIBE=.*|DESCRIBE='${2:-${DESCRIBE%% *}} $D'|" "$0"
+      V=${2:-${DESCRIBE%% *}}
+      [[ $V =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || { echo "$0: invalid version tag characters for -bake" >&2; exit 1; }
+      sed "s|^DESCRIBE=.*|DESCRIBE='$V $D'|" "$0"
       exit 0 ;;
     *)	echo "$0: unknown option: $1" >&2 ;;
   esac

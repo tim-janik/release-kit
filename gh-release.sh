@@ -33,7 +33,7 @@ while test $# -ne 0 ; do
   shift
 done
 [[ -n $TAG ]] || die 'missing release tag'
-[[ $TAG == v[0-9]*.[0-9]* && $TAG =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || die "invalid release tag: $TAG"
+[[ $TAG =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || die "invalid release tag: $TAG"
 [[ $(git rev-parse "refs/tags/$TAG^{commit}") == "$(git rev-parse HEAD)" ]] || die "$TAG does not point to HEAD"
 VERSION=${TAG#v}
 
@@ -43,19 +43,24 @@ PROJECT=${PROJECT%/}; PROJECT=${PROJECT##*/}; PROJECT=${PROJECT##*:}; PROJECT=${
 PROJECT=${PROJECT:-${PWD##*/}}
 TITLE="${PROJECT^^} $VERSION"
 
-extract_version()
-(
-  sed -nr '/^##? /{ s/^#+( [a-zA-Z_0-9-]+)? v?([0-9]+\.[0-9][^ ]*)( .*)?$/\2/p; t; /^## /q }' "$1" | head -1
-)
-
 # PRERELEASE for lightweight tags, DRAFT for annotated.
 KIND=--prerelease
 [[ $(git cat-file -t "refs/tags/$TAG") != tag ]] || KIND=--draft
 # Allow lightweight tags only on commits without an annotated version tag.
-[[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*.[0-9]*' &>/dev/null ||
+[[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*' &>/dev/null ||
   die "lightweight tag $TAG is on a commit with an annotated version tag"
-NEWS_VERSION=$(extract_version NEWS.md 2>/dev/null || :)
-[[ $KIND != --draft || $NEWS_VERSION == "$VERSION" ]] || die 'NEWS mismatch'
+# Read the first NEWS entry if its version matches.
+NOTES=$(awk -v tag="$TAG" '
+  /^##? / {
+    if (found) exit
+    for (i = 2; i <= NF; i++)
+      if ($i ~ /^v?[0-9]/) break
+    found = ($i == tag || "v" $i == tag)
+    if (!found && ($1 == "##" || i <= NF)) exit
+  }
+  found { print }
+' NEWS.md 2>/dev/null || :)
+[[ $KIND != --draft || -n $NOTES ]] || die 'NEWS mismatch'
 # Lightweight tags may move or vanish, so their assets carry the commit hash.
 DIST_VERSION=$TAG
 [[ $KIND == --draft ]] || DIST_VERSION+=-g$(git rev-parse --short HEAD)
@@ -87,22 +92,11 @@ grep -qF "  $PROJECT-${DIST_VERSION#v}." artifacts/SHA256SUMS ||
   die "artifacts/SHA256SUMS lacks $PROJECT-${DIST_VERSION#v}; make distcheck must build $DIST_VERSION artifacts"
 ( cd artifacts && sha256sum -c SHA256SUMS )
 
-# NEWS, use the top entry if it matches, extract_version() accepts '##? v1.2 .*'
-# style headings. Else git log for lightweight tags. Dotfiles in artifacts/* are ignored.
-if [[ $NEWS_VERSION == "$VERSION" ]]; then
-  awk -v V="$VERSION" '
-    /^##? / {
-      if (found) exit
-      for (i = 1; i <= NF; i++) { s = $i; sub(/^v/, "", s); if (s == V) break }
-      if (i > NF) next
-      found = 1
-    }
-    found { print }
-    END { if (!found) exit 1 }
-  ' NEWS.md > artifacts/.notes || die "First NEWS.md entry must match $VERSION"
+if [[ -n $NOTES ]]; then
+  printf '%s\n' "$NOTES" > artifacts/.notes
 else
   # Grab recent git log for lightweight tags.
-  PREVIOUS=$(git describe --tags --abbrev=0 --match='v[0-9]*.[0-9]*' HEAD^ 2>/dev/null || true)
+  PREVIOUS=$(git describe --tags --abbrev=0 --match='v[0-9]*' HEAD^ 2>/dev/null || true)
   {
     echo "# $TITLE"
     echo
