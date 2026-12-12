@@ -14,7 +14,7 @@ git init -q --initial-branch=trunk "$work/repo"
 cd "$work/repo"
 git config user.name 'Release Helper Test'
 git config user.email rht@example.invalid
-printf "install: install-bin\n\ninstall-bin:\n\ttouch \$(DESTDIR)/bin\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
+printf "install: install-bin\n\ninstall-bin:\n\ttouch \$(DESTDIR)/bin\n\nuninstall:\n\trm -f \$(DESTDIR)/bin\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
 printf "distcheck: dist\n\tcd artifacts/ && sha256sum -c SHA256SUMS\n" >> Makefile
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
 printf '## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
@@ -43,18 +43,70 @@ expect_failure()
   fi
 }
 
-# Check mode shows the derivable nightly tag and the NEWS.md release tag.
+git commit -q --allow-empty -m 'Development work'
+git push -q origin trunk
+expect_failure "$helper" -n -f HEAD^
+grep -qF 'cannot create lightweight tag: HEAD^ already has annotated version tag v0.1.0' "$work/failure"
+[[ -z $(git tag -l '*.nightly*') ]]
+[[ -z $(git --git-dir="$work/origin.git" tag -l '*.nightly*') ]]
+
+git tag -a v1 -m 'Remote release'
+git push -q origin refs/tags/v1
+git tag -d v1 > /dev/null
+expect_failure "$helper" --nightly -f
+grep -qF 'annotated version tag refs/tags/v1 on origin' "$work/failure"
+[[ -z $(git tag -l '*.nightly*') ]]
+git push -q origin :refs/tags/v1
+
+for tag in v1 v12.34 v1.2.3.4 v1.2.3.4.5; do
+  echo "## Example $tag 2026-12-11" > NEWS.md
+  out=$("$helper")
+  grep -qxF "  [OK]     release tag: $tag" <<<"$out"
+done
+
+for chars in _ '+@' ä; do
+  echo "## Example v0.2.0-rc${chars}1" > NEWS.md
+  expect_failure "$helper" -r -f
+  grep -qF "invalid release tag: v0.2.0-rc${chars}1 (invalid characters: $chars)" "$work/failure"
+done
+[[ -z $(git tag -l 'v0.2.0*') ]]
+echo '## Example_project v0.2.0-rc.4.5.6' > NEWS.md
 out=$("$helper")
+grep -qF 'release tag: v0.2.0-rc.4.5.6' <<<"$out"
+git restore -- NEWS.md
+
+# Report independent problems together, even with -f, and check origin last.
+touch .version
+expect_failure "$helper" --nightly -f
+grep -qF 'read version.sh instead of .version' "$work/failure"
+[[ -z $(git tag -l '*.nightly*') ]]
+[[ -z $(git --git-dir="$work/origin.git" tag -l '*.nightly*') ]]
+
+sed -i 's/[$](DESTDIR)//g; s/[$](DIST_VERSION)//g' Makefile
+expect_failure env GIT_ALLOW_PROTOCOL=none "$helper" -r -f
+grep -qF 'read version.sh instead of .version' "$work/failure"
+grep -qF ' install does not use DESTDIR' "$work/failure"
+grep -qF 'uninstall does not use DESTDIR' "$work/failure"
+grep -qF 'distcheck does not use DIST_VERSION' "$work/failure"
+grep -qF 'tag v0.2.0 is unused locally' "$work/failure"
+tail -2 "$work/failure" | grep -qF 'cannot read version tags from origin'
+grep -qFx '  Checks failed: 5' "$work/failure"
+[[ -z $(git tag -l v0.2.0) ]]
+rm .version
+git restore -- Makefile
+
+# Check mode shows the proposed lightweight tag and the NEWS.md release tag.
+out=$(GIT_ALLOW_PROTOCOL=none "$helper")
 grep -qF 'CI calls release-kit/.github/workflows/release.yml' <<<"$out"
-grep -qF 'nightly tag: v0.1.0.nightly' <<<"$out"
+grep -qF 'lightweight tag: v0.1.0.nightly' <<<"$out"
 grep -qF 'release tag: v0.2.0' <<<"$out"
 
-# -n -f pushes a lightweight nightly tag to origin.
-"$helper" -n -f > "$work/nightly"
-nightly=$(sed -n 's/^  TAG: *//p' "$work/nightly")
-[[ $nightly == v0.1.0.nightly[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9] ]]
-[[ $(git cat-file -t "refs/tags/$nightly") == commit ]]
-git --git-dir="$work/origin.git" rev-parse -q --verify "refs/tags/$nightly" >/dev/null
+# -n -f pushes a lightweight tag to origin.
+"$helper" -n -f > "$work/lightweight"
+lightweight=$(sed -n 's/^  TAG: *//p' "$work/lightweight")
+[[ $lightweight =~ ^v0\.1\.0\.nightly[0-9]{10}$ ]]
+[[ $(git cat-file -t "refs/tags/$lightweight") == commit ]]
+git --git-dir="$work/origin.git" rev-parse -q --verify "refs/tags/$lightweight" >/dev/null
 
 # -r -f pushes an annotated vX.Y.Z tag from the NEWS.md heading.
 "$helper" -r -f > "$work/release"
@@ -64,26 +116,23 @@ git --git-dir="$work/origin.git" rev-parse -q --verify refs/tags/v0.2.0 >/dev/nu
 
 expect_failure "$helper" -r -f
 grep -qF 'tag v0.2.0 already exists locally' "$work/failure"
+grep -qF 'tag v0.2.0 already exists on origin' "$work/failure"
 
-sed -i 's/ [$](DIST_VERSION)//' Makefile
+sed -i '/^uninstall:/,+1d; s/[$](DIST_VERSION)//' Makefile
 expect_failure "$helper"
-grep -qF 'does not use DIST_VERSION' "$work/failure"
+grep -qF "missing 'uninstall' target" "$work/failure"
+grep -qF 'distcheck does not use DIST_VERSION' "$work/failure"
+grep -qF 'Checks failed: 2' "$work/failure"
 git restore -- Makefile
 
-sed -i 's/[$](DESTDIR)//' Makefile
-expect_failure "$helper"
-grep -qF 'does not use DESTDIR' "$work/failure"
-git restore -- Makefile
-
-printf '$(error broken)\n' >> Makefile
-expect_failure "$helper"
+echo "\$(error broken)" >> Makefile
+echo '## Unreleased 2026-12-11' > NEWS.md
+expect_failure "$helper" missing-commit
+grep -qF 'cannot resolve commit: missing-commit' "$work/failure"
 grep -qF 'make failed' "$work/failure"
-git restore -- Makefile
-
-touch .version
-expect_failure "$helper"
-grep -qF 'read version.sh instead of .version' "$work/failure"
-rm .version
+grep -qF 'no release version' "$work/failure"
+grep -qF 'Checks failed: 3' "$work/failure"
+git restore -- Makefile NEWS.md
 
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
@@ -91,27 +140,31 @@ grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"
 
 # --install puts version.sh, its .gitattributes entry and release.yml in place.
 git rm -q version.sh
-printf '*.png binary\n/version\\.sh export-subst\n' > .gitattributes
+echo '*.png binary' > .gitattributes
 expect_failure "$helper"
 grep -qF 'missing /version.sh (try --install)' "$work/failure"
+grep -qF "missing '/version.sh export-subst'" "$work/failure"
+grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"
 expect_failure "$helper" --install -n
+printf '/version\\.sh export-subst\n' >> .gitattributes
 "$helper" --install > /dev/null
 cmp version.sh "$scripts/version.sh"
 [[ $(cat .gitattributes) == $'*.png binary\n/version.sh export-subst text eol=lf' ]]
 grep -qF 'uses: tim-janik/release-kit/.github/workflows/release.yml@trunk' .github/workflows/release.yml
+grep -qF "tags: [ 'v[0-9]*' ]" .github/workflows/release.yml
 git add .; git commit -qm 'Install release-kit files'
 git push -q origin trunk
 "$helper" > /dev/null
 
 touch .github/workflows/gh-release.sh
 expect_failure "$helper"
-grep -qF "make ci.yml's Release job call release-kit" "$work/failure"
+grep -qF 'remove gh-release.sh' "$work/failure"
 rm .github/workflows/gh-release.sh
 # A Release job that runs the removed copy gets no second release.yml.
 git rm -q .github/workflows/release.yml
 printf '    - run: .github/workflows/gh-release.sh --upload\n' >> .github/workflows/ci.yml
 expect_failure "$helper" --install
-grep -qF "make ci.yml's Release job call release-kit" "$work/failure"
+grep -qF 'remove gh-release.sh' "$work/failure"
 [[ ! -e .github/workflows/release.yml ]]
 git reset -q --hard
 printf '# Release used to run gh-release.sh\n' >> .github/workflows/release.yml
