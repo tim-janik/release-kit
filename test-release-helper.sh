@@ -17,7 +17,7 @@ git config user.email rht@example.invalid
 printf "install: install-bin\n\ninstall-bin:\n\ttouch \$(DESTDIR)/bin\n\nuninstall:\n\trm -f \$(DESTDIR)/bin\n\ndist:\n\techo dist \$(DIST_VERSION)\n\n" > Makefile
 printf "distcheck: dist\n\tcd artifacts/ && sha256sum -c SHA256SUMS\n" >> Makefile
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
-printf '## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
+printf '# NEWS\n\n## Release Helper Test 0.2.0\n\nNotes.\n' > NEWS.md
 mkdir -p .github/workflows
 cat > .github/workflows/ci.yml <<'EOF'
 name: CI
@@ -70,7 +70,7 @@ for chars in _ '+@' ä; do
   grep -qF "invalid release tag: v0.2.0-rc${chars}1 (invalid characters: $chars)" "$work/failure"
 done
 [[ -z $(git tag -l 'v0.2.0*') ]]
-echo '## Example_project v0.2.0-rc.4.5.6' > NEWS.md
+echo '# Example_project v0.2.0-rc.4.5.6' > NEWS.md
 out=$("$helper")
 grep -qF 'release tag: v0.2.0-rc.4.5.6' <<<"$out"
 git restore -- NEWS.md
@@ -126,7 +126,7 @@ grep -qF 'Checks failed: 2' "$work/failure"
 git restore -- Makefile
 
 echo "\$(error broken)" >> Makefile
-echo '## Unreleased 2026-12-11' > NEWS.md
+printf '## Unreleased 2026-12-11\n\n## v0.1.0\n' > NEWS.md
 expect_failure "$helper" missing-commit
 grep -qF 'cannot resolve commit: missing-commit' "$work/failure"
 grep -qF 'make failed' "$work/failure"
