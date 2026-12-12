@@ -8,7 +8,9 @@ Shared release tooling for the tim-janik repositories.
   such as `v1`, `v1.2`, `v1.2.3-rc.1` or `v1.2.3.4`. Use a narrower workflow
   filter if you move tags like `v1` between releases and want to skip those pushes.
 - `distcheck` (or `dist`) cleans `artifacts/`, writes the release assets and
-  creates `artifacts/SHA256SUMS`, and honors `DIST_VERSION`.
+  creates `artifacts/SHA256SUMS`, and honors `DIST_VERSION`. The workflow passes
+  the version without the leading `v` and appends `+g<hash>` for lightweight
+  tags. Use this value directly in artifact names.
 - `install` and `uninstall` honor a custom install prefix and `DESTDIR`.
 - Reuse the kit's `version.sh` and its `.gitattributes` entry as-is.
 - Use the kit's `release.yml` workflow for GitHub releases, not a local
@@ -21,6 +23,16 @@ Use `-n` to push a lightweight tag for a public prerelease or `-r` to push
 an annotated tag for a draft release. `--install` adds `version.sh`, its
 `.gitattributes` entry, and a Release workflow. `--help` lists all options,
 including `-c` git-cliff notes.
+
+## Version and date
+
+`./version.sh` prints the version without the tag's leading `v` and the commit
+date. Use `-V` for the version alone or `-D` for the date. Packaging options
+are `--deb`, `--rpm`, `--docker`, `--go`, `--npm` and `--pypi`.
+
+`./version.sh --bake "$DIST_VERSION"` writes a standalone script to stdout.
+Pass a version such as `1.2.3` without `v`. An empty or omitted argument keeps the
+current version.
 
 ## Release workflow
 

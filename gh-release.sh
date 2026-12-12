@@ -6,7 +6,7 @@ set -Eeuo pipefail && SCRIPTNAME=${0##*/} && die() { [ -z "$*" ] || echo "$SCRIP
 # Build assets via `make distcheck` (docker: DOCKER_IMAGE, DOCKER_ENV,
 # DOCKER_PLATFORM) and create a GitHub release: lightweight tags give public
 # prereleases, annotated tags drafts, echoed unless --upload. Projects
-# provide `make distcheck DIST_VERSION=$TAG[-g<hash>]` filling ./artifacts/ incl. SHA256SUMS.
+# provide `make distcheck DIST_VERSION=$VERSION[-g<hash>]` filling ./artifacts/ incl. SHA256SUMS.
 # Kit script: runs inside the caller checkout; the caller's ci.yml Release job
 # calls the kit's .github/workflows/release.yml, which runs this script.
 # Release-critical files in the caller:
@@ -62,7 +62,7 @@ NOTES=$(awk -v tag="$TAG" '
 ' NEWS.md 2>/dev/null || :)
 [[ $KIND != --draft || -n $NOTES ]] || die 'NEWS mismatch'
 # Lightweight tags may move or vanish, so their assets carry the commit hash.
-DIST_VERSION=$TAG
+DIST_VERSION=$VERSION
 [[ $KIND == --draft ]] || DIST_VERSION+=-g$(git rev-parse --short HEAD)
 
 # Build release assets, in docker if requested.
@@ -88,8 +88,8 @@ fi
 
 # Verify release artifacts; make distcheck must have built $DIST_VERSION assets.
 [[ -f artifacts/SHA256SUMS ]] || die 'missing artifacts/SHA256SUMS'
-grep -qF "  $PROJECT-${DIST_VERSION#v}." artifacts/SHA256SUMS ||
-  die "artifacts/SHA256SUMS lacks $PROJECT-${DIST_VERSION#v}; make distcheck must build $DIST_VERSION artifacts"
+grep -qF "  $PROJECT-$DIST_VERSION." artifacts/SHA256SUMS ||
+  die "artifacts/SHA256SUMS lacks $PROJECT-$DIST_VERSION; make distcheck must build $DIST_VERSION artifacts"
 ( cd artifacts && sha256sum -c SHA256SUMS )
 
 if [[ -n $NOTES ]]; then

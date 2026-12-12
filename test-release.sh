@@ -17,6 +17,8 @@ git remote add origin git@example.invalid:owner/example.git
 cp "$scripts/version.sh" "$scripts/.gitattributes" .
 git add .; git commit -qm baseline; git tag v0.0.0
 [[ $(bash version.sh -V) == 0.0.0 ]]
+bash version.sh --bake > "$work/baked.sh"
+[[ $(bash "$work/baked.sh" -V) == 0.0.0 ]]
 printf '# NEWS\n\n## 0.1.0-rc.5\n\nCandidate notes.\n\n## 0.0.0\n\nOld notes.\n' > NEWS.md
 git add NEWS.md; git commit -qm 'Add release notes'
 git tag -a v0.1.0-rc.5 -m candidate
@@ -26,8 +28,22 @@ nightly_hash=$(git rev-parse --short HEAD)
 
 # version.sh describes from annotated tags only, also on a nightly tag.
 [[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == 0.1.0-rc.5-1+g* ]]
-# -bake hardcodes a given or the current version, and keeps the date.
-bash version.sh -bake v1.2.3.nightly4-gabc > "$work/baked.sh"
+for option in deb rpm docker go npm pypi; do
+  case $option in
+    deb|rpm) expected="0.1.0~rc.5.1+g$nightly_hash" ;;
+    docker)  expected="0.1.0-rc.5-1-g$nightly_hash" ;;
+    go|npm)  expected="0.1.0-rc.5.1+g$nightly_hash" ;;
+    pypi)    expected="0.1.0-rc.5-1" ;;
+  esac
+  [[ $(bash version.sh "--$option" -V) == "$expected" ]]
+  [[ $(bash version.sh "-$option" -V) == "$expected" ]]
+done
+# Bake the current version or an override and keep the date.
+bash version.sh --bake "$(bash version.sh -V)" > "$work/baked.sh"
+[[ $(bash "$work/baked.sh") == "$(bash version.sh)" ]]
+bash version.sh --bake 1.2.3 > "$work/baked.sh"
+[[ $(bash "$work/baked.sh" -V) == 1.2.3 ]]
+bash version.sh -bake 1.2.3.nightly4-gabc > "$work/baked.sh"
 [[ $(bash "$work/baked.sh") == "1.2.3.nightly4-gabc $(bash version.sh -D)" ]]
 bash version.sh -bake '' > "$work/baked.sh"
 [[ $(bash "$work/baked.sh") == "$(bash version.sh)" ]]
@@ -46,12 +62,12 @@ EOF
 cat > "$work/bin/make" <<'EOF'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-[[ ${1-} == distcheck && ${2-} == DIST_VERSION=v* ]]
+[[ ${1-} == distcheck && ${2-} == DIST_VERSION=[0-9]* ]]
 if [[ ${FAKE_MAKE_STATUS:-0} != 0 ]]; then
   echo 'make: simulated failure' >&2
   exit "$FAKE_MAKE_STATUS"
 fi
-version=${FAKE_MAKE_VERSION:-${2#DIST_VERSION=v}}
+version=${FAKE_MAKE_VERSION:-${2#DIST_VERSION=}}
 rm -rf artifacts && mkdir artifacts
 printf 'Test archive\n' > "artifacts/example-$version.tar.xz"
 (cd artifacts && sha256sum "example-$version.tar.xz" > SHA256SUMS)
@@ -79,15 +95,15 @@ expect_failure()
   fi
 }
 
-expect_failure bash version.sh -bake 1.2.3
-expect_failure bash version.sh -bake "v1.2.3'x"
+expect_failure bash version.sh --bake v1.2.3
+expect_failure bash version.sh -bake "1.2.3'x"
 
 for tag in v1 v1.2 v1.2.3.4 v1.2.3.4.5 v2026.12_custom+1; do
   git tag -a "$tag" -m "$tag"
   echo "## $tag 2026-12-11" > NEWS.md
   [[ $(bash version.sh -V) == "${tag#v}" ]]
   [[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == "${tag#v}" ]]
-  bash version.sh -bake "$tag" > "$work/baked.sh"
+  bash version.sh -bake "${tag#v}" > "$work/baked.sh"
   [[ $(bash "$work/baked.sh" -V) == "${tag#v}" ]]
   [[ $(bash "$work/baked.sh" -go -V) == "${tag#v}" ]]
   "$scripts/gh-release.sh" "$tag" > "$work/echo"
@@ -197,7 +213,7 @@ GITHUB_REF_NAME=v0.1.0-nightly.1 "$scripts/gh-release.sh" --upload --docker
 [[ $(grep -B1 -x 'GOPATH=/tmp/go' "$DOCKER_TEST_LOG" | head -n1) == --env ]]
 [[ $(grep -cx -- '--env' "$DOCKER_TEST_LOG") == 4 ]]
 grep -qx 'GOCACHE=/tmp/go-build' "$DOCKER_TEST_LOG"
-[[ $(tail -n4 "$DOCKER_TEST_LOG") == $'example-ci:latest\nmake\ndistcheck\nDIST_VERSION=v0.1.0-nightly.1-g'"$nightly_hash" ]]
+[[ $(tail -n4 "$DOCKER_TEST_LOG") == $'example-ci:latest\nmake\ndistcheck\nDIST_VERSION=0.1.0-nightly.1-g'"$nightly_hash" ]]
 [[ $(grep -cx create "$GH_TEST_LOG") == 1 ]]
 unset DOCKER_IMAGE DOCKER_ENV
 

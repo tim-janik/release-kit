@@ -18,15 +18,15 @@ V=$(sed -E 's/^v//; s/-([0-9]+)-g([a-f0-9]+)$/-\1+g\2/' <<<"${V:-v0.0.0}")	# 1.2
 
 # Packaging formats
 while test $# -ne 0 ; do
-  case "${1}" in \
-    -deb|-rpm)	# RPM and .deb sort like sort -V, so:	1.2.3~rc4.45+g6789abc
+  case "$1" in
+    --deb|-deb|--rpm|-rpm)	# RPM and .deb sort like sort -V, so:	1.2.3~rc4.45+g6789abc
       V=$(sed -E 's/-([a-zA-Z])/~\1/; s/-([0-9]+\+)/.\1/' <<<"$V")
       ;;
-    -docker)	# Docker tags cannot contain + so use:	1.2.3-rc4-45-g6789abc
+    --docker|-docker)	# Docker tags cannot contain + so use:	1.2.3-rc4-45-g6789abc
       V=${V/+/-}
       ;;
-    -go|-npm)	# SemVer handling, which allows no .post suffixes
-      # Given MAJOR.MINOR.MICRO[-PATCH-gHASH] (no -rcN), semver packaging formats need
+    --go|-go|--npm|-npm)	# SemVer handling, which allows no .post suffixes
+      # Given MAJOR.MINOR.MICRO[-PATCH+gHASH] (no -rcN), semver packaging formats need
       # to increment MICRO and add -0. to express *after* .MICRO and *before* .MICRO+1
       if [[ $V =~ ^([0-9]+\.[0-9]+)\.([0-9]+)-([0-9]+\+g[a-f0-9]+)$ ]]; then	# 1.2.3-45+g6789abc
         V="${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]} + 1))-0.${BASH_REMATCH[3]}"	# 1.2.4-0.45+g6789abc
@@ -35,7 +35,7 @@ while test $# -ne 0 ; do
         V="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"		# 1.2.3-rc4.45+g6789abc
       fi
       ;;
-    -pypi)	# Note, pip treats 1.2.3-45 as 1.2.3.post45
+    --pypi|-pypi)	# Note, pip treats 1.2.3-45 as 1.2.3.post45
       # But PyPi cannot handle +gHASH
       V="${V/+*/}"
       ;;
@@ -43,9 +43,9 @@ while test $# -ne 0 ; do
       D="" ;;
     -D)
       V="" ;;
-    -bake)	# Print this script with version $2 (default: current) and the date hardcoded
-      V=${2:-${DESCRIBE%% *}}
-      [[ $V =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || { echo "$0: invalid version tag characters for -bake" >&2; exit 1; }
+    --bake|-bake)	# Print this script with version $2 (default: current) and the date hardcoded
+      V=${2:-$V}
+      [[ $V =~ ^[0-9][a-zA-Z0-9.+_-]*$ ]] || { echo "$0: --bake requires a version without a leading v" >&2; exit 1; }
       sed "s|^DESCRIBE=.*|DESCRIBE='$V $D'|" "$0"
       exit 0 ;;
     *)	echo "$0: unknown option: $1" >&2 ;;
