@@ -253,6 +253,7 @@ set_tag() {
     else
       ok "use $TAG as annotated tag for -r"
     fi
+    check_local_tag
   fi
 }
 
@@ -366,9 +367,6 @@ if [[ -n $COMMIT ]]; then
 fi
 if [[ $MODE != lightweight ]]; then
   check_news
-fi
-if [[ $MODE != check && -n $TAG ]]; then
-  check_local_tag
 fi
 
 if [[ -n $COMMIT ]]; then

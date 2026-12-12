@@ -132,6 +132,9 @@ git --git-dir="$work/origin.git" rev-parse -q --verify refs/tags/v0.2.0 >/dev/nu
 expect_failure "$helper" -r -f
 grep -qF 'tag v0.2.0 already exists locally' "$work/failure"
 grep -qF 'tag v0.2.0 already exists on origin' "$work/failure"
+expect_failure "$helper"
+grep -qF "tag v0.2.0 already exists locally" "$work/failure"
+echo "## 0.3.0" > NEWS.md
 
 sed -i '/^uninstall:/,+1d; s/[$](DIST_VERSION)//' Makefile
 expect_failure "$helper"
@@ -148,6 +151,7 @@ grep -qF 'make failed' "$work/failure"
 grep -qF 'release version at the top of NEWS.md' "$work/failure"
 grep -qF 'Checks failed: 3' "$work/failure"
 git restore -- Makefile NEWS.md
+echo "## 0.3.0" > NEWS.md
 
 sed -i 's/^    uses:/    # uses:/' .github/workflows/ci.yml
 expect_failure "$helper"
@@ -190,7 +194,7 @@ git reset -q --hard
 git remote set-url origin "$work/origin.git"
 git commit -q --allow-empty -m 'Local only'
 expect_failure "$helper"
-grep -qF 'use v0.2.0 as annotated tag for -r' "$work/failure"
+grep -qF 'use v0.3.0 as annotated tag for -r' "$work/failure"
 grep -qF 'origin is not a GitHub URL' "$work/failure"
 grep -qF 'HEAD is not on any cached origin branch' "$work/failure"
 echo 'Release helper tests passed.'
