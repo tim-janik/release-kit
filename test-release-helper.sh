@@ -47,9 +47,9 @@ git commit -q --allow-empty -m 'Development work'
 git push -q origin trunk
 out=$("$helper" HEAD^)
 grep -qF 'cannot create a lightweight tag with -n because HEAD^ already has annotated version tag v0.1.0' <<<"$out"
-git tag -a v1.bad.format -m 'Unsupported format'
-expect_failure "$helper"
-grep -qF 'cannot use annotated tag v1.bad.format as a base. Expected v followed by dot-separated numbers' "$work/failure"
+git tag -a v1.bad.format -m 'Valid suffix'
+out=$("$helper")
+grep -qF 'uses annotated tag v1.bad.format' <<<"$out"
 git tag -d v1.bad.format >/dev/null
 
 expect_failure "$helper" -n -f HEAD^
@@ -71,7 +71,7 @@ for tag in v1 v12.34 v1.2.3.4 v1.2.3.4.5; do
   grep -qxF "  [OK]     use $tag as annotated tag for -r" <<<"$out"
 done
 
-for chars in _ '+@' ä; do
+for chars in _ + '+@' ä; do
   echo "## Example v0.2.0-rc${chars}1" > NEWS.md
   expect_failure "$helper" -r -f
   grep -qF "cannot create release tag v0.2.0-rc${chars}1 because it contains invalid characters ($chars)" "$work/failure"

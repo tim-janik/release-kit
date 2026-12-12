@@ -4,7 +4,7 @@ set -Eeuo pipefail
 export LC_ALL=C	# affects [a-z]
 
 # .gitattributes: /version.sh export-subst text eol=lf
-DESCRIBE='$Format:%(describe:match=v[0-9]*,exclude=*[!a-zA-Z0-9.+_-]*) %ci$'
+DESCRIBE='$Format:%(describe:match=v[0-9]*,exclude=*[!a-zA-Z0-9.-]*) %ci$'
 
 # Unless hardcoded, use git fallback
 ! [[ "$DESCRIBE" =~ \$ ]] ||

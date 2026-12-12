@@ -98,7 +98,7 @@ expect_failure()
 expect_failure bash version.sh --bake v1.2.3
 expect_failure bash version.sh -bake "1.2.3'x"
 
-for tag in v1 v1.2 v1.2.3.4 v1.2.3.4.5 v2026.12_custom+1; do
+for tag in v1 v1.2 v1.2.3.4 v1.2.3.4.5 v2026.12-custom.1; do
   git tag -a "$tag" -m "$tag"
   echo "## $tag 2026-12-11" > NEWS.md
   [[ $(bash version.sh -V) == "${tag#v}" ]]
@@ -110,6 +110,13 @@ for tag in v1 v1.2 v1.2.3.4 v1.2.3.4.5 v2026.12_custom+1; do
   git tag -d "$tag" >/dev/null
 done
 git restore NEWS.md
+for tag in v1_custom v1+build; do
+  git tag -a "$tag" -m "$tag"
+  [[ $(bash version.sh -V) == 0.1.0-rc.5-1+g* ]]
+  expect_failure "$scripts/gh-release.sh" "$tag"
+  grep -qF "invalid release tag: $tag" "$work/failure"
+  git tag -d "$tag" >/dev/null
+done
 git tag -a "v1'2" -m 'Unrelated tag'
 [[ $(git archive HEAD version.sh | tar -xOf - | bash -s -- -V) == 0.1.0-rc.5-1+g* ]]
 git tag -d "v1'2" >/dev/null

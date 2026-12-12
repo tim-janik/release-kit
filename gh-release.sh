@@ -33,7 +33,7 @@ while test $# -ne 0 ; do
   shift
 done
 [[ -n $TAG ]] || die 'missing release tag'
-[[ $TAG =~ ^v[0-9][a-zA-Z0-9.+_-]*$ ]] || die "invalid release tag: $TAG"
+[[ $TAG =~ ^v[0-9][a-zA-Z0-9.-]*$ ]] || die "invalid release tag: $TAG"
 [[ $(git rev-parse "refs/tags/$TAG^{commit}") == "$(git rev-parse HEAD)" ]] || die "$TAG does not point to HEAD"
 VERSION=${TAG#v}
 
@@ -47,7 +47,7 @@ TITLE="${PROJECT^^} $VERSION"
 KIND=--prerelease
 [[ $(git cat-file -t "refs/tags/$TAG") != tag ]] || KIND=--draft
 # Allow lightweight tags only on commits without an annotated version tag.
-[[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*' &>/dev/null ||
+[[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' &>/dev/null ||
   die "lightweight tag $TAG is on a commit with an annotated version tag"
 # Read the first NEWS entry if its version matches.
 NOTES=$(awk -v tag="$TAG" '

@@ -67,7 +67,7 @@ done
 SCRIPT=$(readlink -f -- "$0")
 KIT=${SCRIPT%/*}
 CONFIG=$KIT/cliff.toml
-TAG_PATTERN='v[0-9]+(\.[0-9]+)*([a-zA-Z]+[0-9]*|\.[a-zA-Z]+[0-9]+)?(-[a-zA-Z0-9.-]+)?'
+TAG_PATTERN='v[0-9][a-zA-Z0-9.-]*'
 USES_RELEASE_YML="^[[:space:]]*uses:[[:space:]]*['\"]?[[:alnum:]_-]+/release-kit/\.github/workflows/release\.yml@[^[:space:]#'\"]+"
 
 old_release() {
@@ -258,7 +258,7 @@ set_tag() {
 
 check_lightweight() {
   local base=$1 release_tag stamp
-  if release_tag=$(git describe --exact-match --match='v[0-9]*' "$COMMIT" 2>/dev/null); then
+  if release_tag=$(git describe --exact-match --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' "$COMMIT" 2>/dev/null); then
     if [[ $MODE == lightweight ]]; then
       error "cannot create lightweight tag: $TARGET already has annotated version tag $release_tag"
     else
@@ -283,8 +283,6 @@ check_commit() {
   fi
   if ! vtag=$(git describe --abbrev=0 --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' "$COMMIT" 2>/dev/null); then
     error "git describe needs an annotated version tag at or before $TARGET (try: git tag -a v0.0.0 -m v0.0.0)"
-  elif [[ ! $vtag =~ ^$TAG_PATTERN$ ]]; then
-    error "cannot use annotated tag $vtag as a base. Expected v followed by dot-separated numbers and an optional suffix like -rc.1"
   else
     ok "git describe uses annotated tag $vtag as the version base for $TARGET"
     [[ $MODE == release ]] || check_lightweight "$vtag"
@@ -336,7 +334,7 @@ check_remote_tags() {
   while read -r hash ref; do
     if [[ $ref == "refs/tags/$TAG" ]]; then
       error "tag $TAG already exists on origin"
-    elif [[ $hash == "$COMMIT" && $ref != "refs/tags/$TAG^{}" ]]; then
+    elif [[ $hash == "$COMMIT" && $ref != "refs/tags/$TAG^{}" && $ref =~ ^refs/tags/$TAG_PATTERN\^\{\}$ ]]; then
       error "cannot create lightweight tag: $TARGET already has annotated version tag ${ref%'^{}'} on origin"
     fi
   done <<< "$remote_tags"
