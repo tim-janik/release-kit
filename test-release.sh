@@ -189,6 +189,7 @@ for heading in '## Unreleased' '## 0.1.2-rc10'; do
   printf '%s\n\nFuture notes.\n\n## 0.1.2-rc1\n\nRC notes.\n' "$heading" > NEWS.md
   "$scripts/gh-release.sh" v0.1.2-rc1 > "$work/echo"
   grep -q 'Candidate work' artifacts/.notes
+  grep -q "Nightly work" artifacts/.notes
   expect_failure grep -q 'RC notes.' artifacts/.notes
 done
 git checkout -q -- NEWS.md

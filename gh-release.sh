@@ -96,7 +96,7 @@ if [[ -n $NOTES ]]; then
   printf '%s\n' "$NOTES" > artifacts/.notes
 else
   # Grab recent git log for lightweight tags.
-  PREVIOUS=$(git describe --tags --abbrev=0 --match='v[0-9]*' HEAD^ 2>/dev/null || true)
+  PREVIOUS=$(git describe --abbrev=0 --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' HEAD^ 2>/dev/null || true)
   {
     echo "# $TITLE"
     echo
