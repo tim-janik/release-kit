@@ -45,6 +45,13 @@ expect_failure()
 
 git commit -q --allow-empty -m 'Development work'
 git push -q origin trunk
+out=$("$helper" HEAD^)
+grep -qF 'cannot create a lightweight tag with -n because HEAD^ already has annotated version tag v0.1.0' <<<"$out"
+git tag -a v1.bad.format -m 'Unsupported format'
+expect_failure "$helper"
+grep -qF 'cannot use annotated tag v1.bad.format as a base. Expected v followed by dot-separated numbers' "$work/failure"
+git tag -d v1.bad.format >/dev/null
+
 expect_failure "$helper" -n -f HEAD^
 grep -qF 'cannot create lightweight tag: HEAD^ already has annotated version tag v0.1.0' "$work/failure"
 [[ -z $(git tag -l '*.nightly*') ]]
@@ -61,18 +68,18 @@ git push -q origin :refs/tags/v1
 for tag in v1 v12.34 v1.2.3.4 v1.2.3.4.5; do
   echo "## Example $tag 2026-12-11" > NEWS.md
   out=$("$helper")
-  grep -qxF "  [OK]     release tag: $tag" <<<"$out"
+  grep -qxF "  [OK]     use $tag as annotated tag for -r" <<<"$out"
 done
 
 for chars in _ '+@' ä; do
   echo "## Example v0.2.0-rc${chars}1" > NEWS.md
   expect_failure "$helper" -r -f
-  grep -qF "invalid release tag: v0.2.0-rc${chars}1 (invalid characters: $chars)" "$work/failure"
+  grep -qF "cannot create release tag v0.2.0-rc${chars}1 because it contains invalid characters ($chars)" "$work/failure"
 done
 [[ -z $(git tag -l 'v0.2.0*') ]]
 echo '# Example_project v0.2.0-rc.4.5.6' > NEWS.md
 out=$("$helper")
-grep -qF 'release tag: v0.2.0-rc.4.5.6' <<<"$out"
+grep -qF 'use v0.2.0-rc.4.5.6 as annotated tag for -r' <<<"$out"
 git restore -- NEWS.md
 
 # Report independent problems together, even with -f, and check origin last.
@@ -98,15 +105,23 @@ git restore -- Makefile
 # Check mode shows the proposed lightweight tag and the NEWS.md release tag.
 out=$(GIT_ALLOW_PROTOCOL=none "$helper")
 grep -qF 'CI calls release-kit/.github/workflows/release.yml' <<<"$out"
-grep -qF 'lightweight tag: v0.1.0.nightly' <<<"$out"
-grep -qF 'release tag: v0.2.0' <<<"$out"
+grep -qF 'uses annotated tag v0.1.0 as the version base for HEAD' <<<"$out"
+grep -qF 'use v0.1.0.nightly' <<<"$out"
+grep -qF 'use v0.2.0 as annotated tag for -r' <<<"$out"
 
-# -n -f pushes a lightweight tag to origin.
+echo '## Unreleased' > NEWS.md
+expect_failure "$helper"
+grep -qF 'as lightweight tag for -n' "$work/failure"
+grep -qF 'release version at the top of NEWS.md is required for -r' "$work/failure"
+
+# -n can push a lightweight tag without a release version in NEWS.md.
 "$helper" -n -f > "$work/lightweight"
 lightweight=$(sed -n 's/^  TAG: *//p' "$work/lightweight")
 [[ $lightweight =~ ^v0\.1\.0\.nightly[0-9]{10}$ ]]
 [[ $(git cat-file -t "refs/tags/$lightweight") == commit ]]
 git --git-dir="$work/origin.git" rev-parse -q --verify "refs/tags/$lightweight" >/dev/null
+
+git restore NEWS.md
 
 # -r -f pushes an annotated vX.Y.Z tag from the NEWS.md heading.
 "$helper" -r -f > "$work/release"
@@ -120,7 +135,7 @@ grep -qF 'tag v0.2.0 already exists on origin' "$work/failure"
 
 sed -i '/^uninstall:/,+1d; s/[$](DIST_VERSION)//' Makefile
 expect_failure "$helper"
-grep -qF "missing 'uninstall' target" "$work/failure"
+grep -qF "define the 'uninstall' target" "$work/failure"
 grep -qF 'distcheck does not use DIST_VERSION' "$work/failure"
 grep -qF 'Checks failed: 2' "$work/failure"
 git restore -- Makefile
@@ -130,7 +145,7 @@ printf '## Unreleased 2026-12-11\n\n## v0.1.0\n' > NEWS.md
 expect_failure "$helper" missing-commit
 grep -qF 'cannot resolve commit: missing-commit' "$work/failure"
 grep -qF 'make failed' "$work/failure"
-grep -qF 'no release version' "$work/failure"
+grep -qF 'release version at the top of NEWS.md' "$work/failure"
 grep -qF 'Checks failed: 3' "$work/failure"
 git restore -- Makefile NEWS.md
 
@@ -142,8 +157,8 @@ grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"
 git rm -q version.sh
 echo '*.png binary' > .gitattributes
 expect_failure "$helper"
-grep -qF 'missing /version.sh (try --install)' "$work/failure"
-grep -qF "missing '/version.sh export-subst'" "$work/failure"
+grep -qF 'run --install to add /version.sh' "$work/failure"
+grep -qF "run --install to add '/version.sh export-subst'" "$work/failure"
 grep -qF 'ci.yml or release.yml must call release-kit' "$work/failure"
 expect_failure "$helper" --install -n
 printf '/version\\.sh export-subst\n' >> .gitattributes
@@ -175,7 +190,7 @@ git reset -q --hard
 git remote set-url origin "$work/origin.git"
 git commit -q --allow-empty -m 'Local only'
 expect_failure "$helper"
-grep -qF 'release tag: v0.2.0' "$work/failure"
+grep -qF 'use v0.2.0 as annotated tag for -r' "$work/failure"
 grep -qF 'origin is not a GitHub URL' "$work/failure"
 grep -qF 'HEAD is not on any cached origin branch' "$work/failure"
 echo 'Release helper tests passed.'

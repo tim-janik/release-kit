@@ -41,10 +41,8 @@ distcheck with DIST_VERSION, and a workflow calling the kit's
 .github/workflows/release.yml.
 Push a lightweight tag for a prerelease or an annotated tag for a draft release.
 
-Without options, run local checks and show the proposed tags.
+Without options, check both -n and -r locally. Only -r requires a version in NEWS.md.
 The helper checks tags on origin only when preparing to push.
-COMMITISH (default: HEAD) selects the commit to check and tag. -r requires
-it to be HEAD, since the release commit must match the working tree.
 
 Options:
   -n, --nightly      Push a lightweight tag vVERSION.nightlyYYMMDDhhmm (UTC)
@@ -64,7 +62,7 @@ EOF
   esac
   shift
 done
-[[ $INSTALL -eq 0 || $MODE == check ]] || die '--install only runs checks, commit its files before -n or -r'
+[[ $INSTALL -eq 0 || $MODE == check ]] || die 'run --install separately and commit its files before using -n or -r'
 
 SCRIPT=$(readlink -f -- "$0")
 KIT=${SCRIPT%/*}
@@ -84,7 +82,7 @@ uses_release_workflow() {
 # Check that 'origin' is on GitHub, set URL and REPO from it
 origin_on_github() {
   check "Git remote 'origin' on GitHub"
-  URL=$(git config --get remote.origin.url) || { error "missing remote 'origin'"; return 1; }
+  URL=$(git config --get remote.origin.url) || { error "add a GitHub remote named 'origin'"; return 1; }
   URL=${URL%/}
   URL=${URL%.git}
   REPO=${URL##*/}
@@ -117,8 +115,8 @@ find_git_cliff() {
       touch "$CLIFF"
     fi
   fi
-  [[ -x $CLIFF ]] || CLIFF=$(command -v git-cliff) || fail_check 'git-cliff not installed and no download'
-  ok "git-cliff: $CLIFF"
+  [[ -x $CLIFF ]] || CLIFF=$(command -v git-cliff) || fail_check 'cannot find or download git-cliff'
+  ok "using git-cliff at $CLIFF"
 }
 
 generate_news() {
@@ -136,11 +134,11 @@ generate_news() {
   check "GitHub owner and repo from 'origin'"
   [[ ($URL == *://* || $URL == *@*) && "$GH_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
     fail_check "cannot derive GitHub owner/repo from origin: $URL"
-  ok "GitHub repo: $GH_REPO"
+  ok "found GitHub repository $GH_REPO on origin"
 
   check 'git-cliff config'
   [[ -f $CONFIG && -r $CONFIG ]] || fail_check "cannot read $CONFIG"
-  ok "git-cliff config: $CONFIG"
+  ok "git-cliff can read $CONFIG"
   find_git_cliff
 
   echo "  CLIFF     $GH_REPO > xnews.md"
@@ -182,12 +180,12 @@ EOF
 
 check_files() {
   local before=$ERRORS
-  [[ -f version.sh ]] || error 'missing /version.sh (try --install)'
+  [[ -f version.sh ]] || error 'run --install to add /version.sh'
   [[ $(git check-attr export-subst -- version.sh) == *': set' ]] ||
-    error "missing '/version.sh export-subst' in .gitattributes (try --install)"
+    error "run --install to add '/version.sh export-subst' to .gitattributes"
   [[ ! -e .version ]] || error 'read version.sh instead of .version, then remove .version'
   if (( ERRORS == before )); then
-    ok '/version.sh with export-subst'
+    ok 'git archive embeds the version in /version.sh via export-subst'
   fi
 
   if old_release; then
@@ -214,7 +212,7 @@ check_make_target() {
   local -a prerequisites
   rule=$(make_rule "$target")
   if [[ -z $rule ]]; then
-    error "missing '$target' target (${MAKEFILES:-no makefile})"
+    error "define the '$target' target in ${MAKEFILES:-a makefile}"
     return
   fi
   read -ra prerequisites <<< "${rule#*:}"
@@ -245,12 +243,16 @@ check_make() {
 set_tag() {
   local invalid=${2//[a-zA-Z0-9.-]/}
   if [[ -n $invalid ]]; then
-    error "invalid $1 tag: $2 (invalid characters: $invalid)"
+    error "cannot create $1 tag $2 because it contains invalid characters ($invalid)"
   elif [[ ! $2 =~ ^$TAG_PATTERN$ ]] || ! git check-ref-format "refs/tags/$2"; then
-    error "invalid $1 tag: $2"
+    error "cannot create $1 tag $2 because it is not a valid version tag"
   else
     TAG=$2
-    ok "$1 tag: $TAG"
+    if [[ $1 == lightweight ]]; then
+      ok "use $TAG as lightweight tag for -n"
+    else
+      ok "use $TAG as annotated tag for -r"
+    fi
   fi
 }
 
@@ -260,7 +262,7 @@ check_lightweight() {
     if [[ $MODE == lightweight ]]; then
       error "cannot create lightweight tag: $TARGET already has annotated version tag $release_tag"
     else
-      warn "lightweight tag unavailable: $TARGET already has annotated version tag $release_tag"
+      warn "cannot create a lightweight tag with -n because $TARGET already has annotated version tag $release_tag"
     fi
   elif [[ $base =~ ^v[0-9]+(\.[0-9]+)* ]] && stamp=$(date --utc +%y%m%d%H%M); then
     set_tag lightweight "${BASH_REMATCH[0]}.nightly$stamp"
@@ -272,7 +274,7 @@ check_lightweight() {
 check_commit() {
   local vtag
   if [[ $MODE == release && $COMMIT != "$(git rev-parse HEAD)" ]]; then
-    error '-r requires COMMITISH to be HEAD (release commit must match the working tree)'
+    error 'use HEAD with -r because the release commit must match the working tree'
   fi
   if git diff --quiet "$COMMIT" --; then
     ok 'working tree is clean'
@@ -280,11 +282,11 @@ check_commit() {
     warn "working tree differs from $TARGET"
   fi
   if ! vtag=$(git describe --abbrev=0 --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' "$COMMIT" 2>/dev/null); then
-    error "no annotated tag like v0.0.0 before $TARGET (try: git tag -a v0.0.0 -m v0.0.0)"
+    error "git describe needs an annotated version tag at or before $TARGET (try: git tag -a v0.0.0 -m v0.0.0)"
   elif [[ ! $vtag =~ ^$TAG_PATTERN$ ]]; then
-    error "invalid annotated version tag: $vtag"
+    error "cannot use annotated tag $vtag as a base. Expected v followed by dot-separated numbers and an optional suffix like -rc.1"
   else
-    ok "annotated version tag: $vtag"
+    ok "git describe uses annotated tag $vtag as the version base for $TARGET"
     [[ $MODE == release ]] || check_lightweight "$vtag"
   fi
 }
@@ -300,7 +302,7 @@ check_news() {
      [[ -n $version ]]; then
     set_tag release "v${version#v}"
   else
-    error 'no release version at the top of NEWS.md'
+    error 'release version at the top of NEWS.md is required for -r'
   fi
 }
 
@@ -344,8 +346,8 @@ check_remote_tags() {
 }
 
 check 'Git repository'
-ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'not inside a git repository'
-ok "Git repository: $ROOT"
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail_check 'run this helper inside a Git repository'
+ok "found Git repository at $ROOT"
 cd "$ROOT"
 
 if [[ $MODE == cliff ]]; then
