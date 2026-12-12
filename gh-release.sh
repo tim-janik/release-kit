@@ -15,6 +15,7 @@ set -Eeuo pipefail && SCRIPTNAME=${0##*/} && die() { [ -z "$*" ] || echo "$SCRIP
 #   NEWS.md                 notes when the top entry matches the release tag
 #   ci.yml                  Release job calls release-kit/.github/workflows/release.yml
 
+KIT=$(dirname "$(readlink -f -- "$0")")
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || die 'not inside a git repository'
 cd "$ROOT"
 
@@ -50,16 +51,7 @@ KIND=--prerelease
 [[ $KIND == --draft ]] || ! git describe --exact-match --match='v[0-9]*' --exclude='*[!a-zA-Z0-9.-]*' &>/dev/null ||
   die "lightweight tag $TAG is on a commit with an annotated version tag"
 # Read the first NEWS entry if its version matches.
-NOTES=$(awk -v tag="$TAG" '
-  /^##? / {
-    if (found) exit
-    for (i = 2; i <= NF; i++)
-      if ($i ~ /^v?[0-9]/) break
-    found = ($i == tag || "v" $i == tag)
-    if (!found && ($1 == "##" || i <= NF)) exit
-  }
-  found { print }
-' NEWS.md 2>/dev/null || :)
+NOTES=$(awk -v tag="$TAG" -f "$KIT/news.awk" NEWS.md 2>/dev/null || :)
 [[ $KIND != --draft || -n $NOTES ]] || die 'NEWS mismatch'
 # Lightweight tags may move or vanish, so their assets carry the commit hash.
 DIST_VERSION=$VERSION

@@ -292,13 +292,9 @@ check_commit() {
 check_news() {
   local version
   if [[ -f NEWS.md ]] &&
-     version=$(awk '/^##? / {
-       for (i = 2; i <= NF; i++)
-         if ($i ~ /^v?[0-9]/ && $i !~ /^[0-9]+-[0-9]+-[0-9]+$/) { print $i; exit }
-       if ($1 == "##") exit
-     }' NEWS.md) &&
+     version=$(awk -f "$KIT/news.awk" NEWS.md) &&
      [[ -n $version ]]; then
-    set_tag release "v${version#v}"
+    set_tag release "v$version"
   else
     error 'release version at the top of NEWS.md is required for -r'
   fi

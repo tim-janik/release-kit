@@ -141,7 +141,7 @@ grep -qF 'Checks failed: 2' "$work/failure"
 git restore -- Makefile
 
 echo "\$(error broken)" >> Makefile
-printf '## Unreleased 2026-12-11\n\n## v0.1.0\n' > NEWS.md
+printf '## Unreleased\n\n## v0.1.0\n' > NEWS.md
 expect_failure "$helper" missing-commit
 grep -qF 'cannot resolve commit: missing-commit' "$work/failure"
 grep -qF 'make failed' "$work/failure"

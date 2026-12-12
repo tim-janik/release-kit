@@ -176,7 +176,7 @@ expect_failure grep -q baseline "$GH_TEST_NOTES"
 
 # Lightweight tag with a matching top NEWS entry: prerelease with NEWS notes.
 git checkout -qb candidate
-printf '# NEWS\n\n## Example v0.1.2-rc1\n\nRC notes.\n\n## 0.1.0-rc.5\n\nOld notes.\n' > NEWS.md
+printf '# NEWS\n\n## Example v0.1.2-rc1: 2026-12-11\n\nRC notes.\n\n## 0.1.0-rc.5\n\nOld notes.\n' > NEWS.md
 git add NEWS.md; git commit -qm 'Candidate work'
 git tag v0.1.2-rc1
 : > "$GH_TEST_LOG"
